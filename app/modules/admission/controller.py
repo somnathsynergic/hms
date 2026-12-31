@@ -1,70 +1,16 @@
 """Admissions (IPD). One stay of a patient; later charges, orders and issues attach to it."""
 from datetime import datetime
-from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import model_validator, Field
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..modules.ward_bed.controller import set_bed_status
-from ..shared.database import get_hms
-from ..shared.dates import _minute, _not_future, age_text
-from ..shared.db_helpers import _nf, commit, one, rows
-from ..shared.models import Trimmed
-from ..shared.numbering import next_number
-from ..shared.security import CurrentUser, current_user, tenant_id
-
-
-router = APIRouter(prefix="/admissions", tags=["admissions"])
-
-
-class AdmissionIn(Trimmed):
-    patient_id: int
-    ip_number: str | None = Field(default=None, max_length=30)
-    admitted_at: datetime
-    admission_type: Literal["Emergency", "Planned", "Transfer"]
-    source: Literal["OPD", "Emergency", "Ward transfer", "Referral", "Direct"]
-    diagnosis: str = Field(min_length=2, max_length=1000)
-    doctor_id: int
-    nurse_id: int
-    payer_type: Literal["Ayushman Bharat", "Medical insurance", "Direct cash"]
-    package_id: int | None = None
-    approved_limit: float | None = Field(default=None, gt=0, lt=1e12)      # empty = the package's limit
-    charge_basis: Literal["Day rate", "Per item", "Fixed amount"] | None = None
-    change_reason: str | None = Field(default=None, max_length=500)
-    bed_id: int | None = None          # first bed, only when admitting; later moves go through /bed
-
-    @model_validator(mode="after")
-    def _check(self):
-        self.admitted_at = _not_future(self.admitted_at, "Admission time")
-        if self.package_id:
-            self.charge_basis = None
-        elif not self.charge_basis:
-            raise ValueError("Choose a package, or no package with a charge basis")
-        else:
-            self.approved_limit = None
-        return self
-
-
-class CancelIn(Trimmed):
-    reason: str = Field(min_length=3, max_length=500)
-
-
-class BedMoveIn(Trimmed):
-    bed_id: int
-    at: datetime
-
-
-class DischargeIn(Trimmed):
-    discharged_at: datetime
-    discharge_type: Literal["Normal", "Against advice", "Referred", "Transferred to another department", "Death"]
-    note: str | None = Field(default=None, max_length=1000)
-    # clearance (DIS-2): all three, or a reason for going ahead without them
-    items_returned: bool = False
-    issues_closed: bool = False
-    equipment_released: bool = False
-    override_reason: str | None = Field(default=None, max_length=500)
+from ...shared.dates import _minute, _not_future, age_text
+from ...shared.db_helpers import _nf, commit, one, rows
+from ...shared.numbering import next_number
+from ...shared.security import CurrentUser
+from ..ward_bed.controller import set_bed_status
+from .models import AdmissionIn, BedMoveIn, CancelIn, DischargeIn
 
 
 SQL = """SELECT a.*, concat_ws(' ', p.title, p.first_name, p.middle_name, p.last_name) AS patient_name, p.lsm_patient_id,
@@ -92,8 +38,7 @@ def _get(db, id: int, t: int) -> dict:
     return a
 
 
-@router.get("/options")
-def options(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def options(t: int, db: Session):
     """What the admission form chooses from."""
     staff = """SELECT e.id, e.full_name, e.staff_code FROM md_employee e JOIN md_staff_category c ON c.id=e.staff_category_id
         WHERE e.tenant_id=:t AND e.status='Active' AND c.name=:c ORDER BY e.full_name"""
@@ -109,8 +54,7 @@ def options(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
         issues_ip_number=one(db, "SELECT issues_ip_number FROM md_tenant WHERE id=:t", t=t)["issues_ip_number"])
 
 
-@router.get("")
-def list_admissions(patient_id: int | None = None, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_admissions(patient_id: int | None, t: int, db: Session):
     only = " AND a.patient_id=:p" if patient_id else ""
     data = rows(db, SQL + only + " ORDER BY a.admitted_at DESC, a.id DESC", t=t, p=patient_id)
     for a in data:
@@ -118,8 +62,7 @@ def list_admissions(patient_id: int | None = None, t: int = Depends(tenant_id), 
     return data
 
 
-@router.get("/{id}")
-def get_admission(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get_admission(id: int, t: int, db: Session):
     a = _get(db, id, t)
     a["beds"] = rows(db, """SELECT h.id, h.from_at, h.to_at, h.created_by, b.bed_no, w.name AS ward_name FROM td_bed_history h
         JOIN md_bed b ON b.id=h.bed_id JOIN md_ward w ON w.id=b.ward_id WHERE h.admission_id=:i ORDER BY h.from_at, h.id""", i=id)
@@ -171,8 +114,7 @@ def _values(db, b: AdmissionIn, t: int, old: dict | None) -> dict:
     return d
 
 
-@router.post("", status_code=201)
-def admit(b: AdmissionIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def admit(b: AdmissionIn, t: int, db: Session, u: CurrentUser):
     d = _values(db, b, t, None)
     cols = ",".join(d)
     values = ",".join(f":{k}" for k in d)
@@ -247,9 +189,7 @@ def _same(a, b) -> bool:
     return a == b
 
 
-@router.put("/{id}")
-def edit_admission(id: int, b: AdmissionIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                   u: CurrentUser = Depends(current_user)):
+def edit_admission(id: int, b: AdmissionIn, t: int, db: Session, u: CurrentUser):
     old = _open(db, id, t)
     if b.patient_id != old["patient_id"]:
         raise HTTPException(400, "The patient of an admission cannot be changed. Cancel it and admit again")
@@ -274,9 +214,7 @@ def edit_admission(id: int, b: AdmissionIn, t: int = Depends(tenant_id), db: Ses
     return get_admission(id, t, db)
 
 
-@router.post("/{id}/cancel")
-def cancel_admission(id: int, b: CancelIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                     u: CurrentUser = Depends(current_user)):
+def cancel_admission(id: int, b: CancelIn, t: int, db: Session, u: CurrentUser):
     """An admission entered by mistake is cancelled with a reason, never deleted."""
     _open(db, id, t)
     if one(db, "SELECT 1 x FROM td_issue WHERE admission_id=:a LIMIT 1", a=id):
@@ -293,9 +231,7 @@ def cancel_admission(id: int, b: CancelIn, t: int = Depends(tenant_id), db: Sess
     return get_admission(id, t, db)
 
 
-@router.post("/{id}/bed")
-def move_bed(id: int, b: BedMoveIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-             u: CurrentUser = Depends(current_user)):
+def move_bed(id: int, b: BedMoveIn, t: int, db: Session, u: CurrentUser):
     """Allot the first bed, or transfer to another. The old bed is freed at the same moment."""
     a = _open(db, id, t)
     try:
@@ -332,15 +268,12 @@ def _equipment_out(db, admission_id: int) -> list[dict]:
         WHERE x.admission_id=:a AND x.stopped_at IS NULL ORDER BY x.started_at""", a=admission_id)
 
 
-@router.get("/{id}/clearance")
-def clearance(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def clearance(id: int, t: int, db: Session):
     _get(db, id, t)
     return {"items": _issued(db, id), "equipment": _equipment_out(db, id)}
 
 
-@router.post("/{id}/discharge")
-def discharge(id: int, b: DischargeIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-              u: CurrentUser = Depends(current_user)):
+def discharge(id: int, b: DischargeIn, t: int, db: Session, u: CurrentUser):
     """Close the stay and free the bed. Nothing more can be issued on it."""
     a = _open(db, id, t)
     try:

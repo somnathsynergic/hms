@@ -1,35 +1,18 @@
 """Discharge summary (DIS-3). Draft until finalised; a final one is changed only by amending it, which keeps the old text."""
 import json
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.db_helpers import commit, one, rows
-from ..shared.models import Trimmed
-from ..shared.security import CurrentUser, current_user, tenant_id
-from .admissions import _get, _issued
+from ...shared.db_helpers import commit, one, rows
+from ...shared.security import CurrentUser
+from .controller import _get, _issued
+from .models import AmendIn, SummaryIn
 
 
-router = APIRouter(prefix="/admissions/{id}/summary", tags=["discharge summary"])
 FIELDS = ("diagnosis", "procedure_done", "course", "medicines", "advice", "follow_up")
 REQUIRED = {"diagnosis": "diagnosis", "course": "course in hospital", "advice": "advice"}
-Text = Field(default=None, max_length=10000)
-
-
-class SummaryIn(Trimmed):
-    diagnosis: str | None = Text
-    procedure_done: str | None = Text
-    course: str | None = Text
-    medicines: str | None = Text
-    advice: str | None = Text
-    follow_up: str | None = Text
-
-
-class AmendIn(Trimmed):
-    reason: str = Field(min_length=3, max_length=500)
 
 
 def _admission(db, id: int, t: int, lock: bool = False) -> dict:
@@ -45,8 +28,7 @@ def _summary(db, id: int):
     return one(db, "SELECT * FROM td_discharge_summary WHERE admission_id=:i", i=id)
 
 
-@router.get("")
-def get_summary(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get_summary(id: int, t: int, db: Session):
     a = _admission(db, id, t)
     given: dict[str, float] = {}
     for x in _issued(db, id):
@@ -61,9 +43,7 @@ def get_summary(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_
         history=rows(db, "SELECT * FROM td_discharge_summary_history WHERE admission_id=:i ORDER BY id DESC", i=id))
 
 
-@router.put("")
-def save_summary(id: int, b: SummaryIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                 u: CurrentUser = Depends(current_user)):
+def save_summary(id: int, b: SummaryIn, t: int, db: Session, u: CurrentUser):
     _admission(db, id, t, lock=True)
     old = _summary(db, id)
     if old and old["is_final"]:
@@ -77,8 +57,7 @@ def save_summary(id: int, b: SummaryIn, t: int = Depends(tenant_id), db: Session
     return get_summary(id, t, db)
 
 
-@router.post("/finalise")
-def finalise(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def finalise(id: int, t: int, db: Session, u: CurrentUser):
     _admission(db, id, t, lock=True)
     s = _summary(db, id)
     if not s:
@@ -94,9 +73,7 @@ def finalise(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms
     return get_summary(id, t, db)
 
 
-@router.post("/amend")
-def amend(id: int, b: AmendIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-          u: CurrentUser = Depends(current_user)):
+def amend(id: int, b: AmendIn, t: int, db: Session, u: CurrentUser):
     """Keep a copy of the final text, then open the summary for editing."""
     _admission(db, id, t, lock=True)
     s = _summary(db, id)

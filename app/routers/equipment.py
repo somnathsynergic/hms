@@ -8,12 +8,12 @@ from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ..modules.admission.controller import _open
 from ..shared.database import get_hms
 from ..shared.dates import _minute, _not_future
 from ..shared.db_helpers import _nf, commit, one, rows
 from ..shared.models import Trimmed
 from ..shared.security import CurrentUser, current_user, tenant_id
-from .admissions import _open
 
 
 router = APIRouter(prefix="/equipment", tags=["equipment"])
