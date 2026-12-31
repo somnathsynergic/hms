@@ -7,6 +7,7 @@ from pydantic import model_validator, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ..modules.ward_bed.controller import set_bed_status
 from ..shared.database import get_hms
 from ..shared.dates import _minute, _not_future, age_text
 from ..shared.db_helpers import _nf, commit, one, rows
@@ -191,12 +192,6 @@ def _open(db, id: int, t: int) -> dict:
     if a["status"] != "Admitted":
         raise HTTPException(409, f"This admission is {a['status'].lower()} and cannot be changed")
     return a
-
-
-def set_bed_status(db, bed_id: int, name: str, user: str, since: datetime | None = None, note: str | None = None):
-    db.execute(text("""UPDATE md_bed SET bed_status_id=(SELECT id FROM md_bed_status WHERE name=:n LIMIT 1),
-        status_since=COALESCE(:s, now()), status_note=:note, updated_by=:u, updated_at=now() WHERE id=:b"""),
-               dict(n=name, u=user, b=bed_id, s=since, note=note))
 
 
 def _bed_free_from(db, bed_id: int, at: datetime, admission_id: int):

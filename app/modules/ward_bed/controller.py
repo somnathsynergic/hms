@@ -1,47 +1,31 @@
-from typing import Literal
+from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.db_helpers import _nf, commit, gen, one, rows
-from ..shared.security import CurrentUser, current_user, tenant_id
+from ...shared.db_helpers import _nf, commit, gen, one, rows
+from ...shared.security import CurrentUser
+from .models import BedCategoryIn, BedIn, BedStatusIn, WardIn
 
 
-router = APIRouter(tags=["masters"])
-
-
-# ---------------- Bed Category master ----------------
-class BedCategoryIn(BaseModel):
-    name: str = Field(min_length=2, max_length=50)
-    description: str | None = None
-    sort_order: int = Field(default=0, ge=0, le=999)
-    is_active: bool = True
-
-
-@router.get("/bed-categories")
-def bed_categories(active_only: bool = False, db: Session = Depends(get_hms), _: CurrentUser = Depends(current_user)):
+def bed_categories(active_only: bool, db: Session, _: CurrentUser = None):
     return rows(db, "SELECT c.*, (SELECT count(*) FROM md_bed b WHERE b.bed_category_id=c.id) AS beds_count FROM md_bed_category c "
                     + ("WHERE c.is_active " if active_only else "") + "ORDER BY c.sort_order, c.id")
 
 
-@router.get("/bed-categories/{id}")
-def get_bed_category(id: int, db: Session = Depends(get_hms), _: CurrentUser = Depends(current_user)):
+def get_bed_category(id: int, db: Session, _: CurrentUser = None):
     return one(db, "SELECT * FROM md_bed_category WHERE id=:i", i=id) or _nf()
 
 
-@router.post("/bed-categories", status_code=201)
-def add_bed_category(b: BedCategoryIn, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def add_bed_category(b: BedCategoryIn, db: Session, u: CurrentUser):
     r = one(db, """INSERT INTO md_bed_category(code,name,description,sort_order,is_active,created_by,updated_by)
         VALUES (""" + gen("BCT", "seq_bed_category_code") + """,trim(:name),:description,:sort_order,:is_active,:u,:u) RETURNING *""", u=u.user_id, **b.model_dump())
     commit(db)
     return r
 
 
-@router.put("/bed-categories/{id}")
-def edit_bed_category(id: int, b: BedCategoryIn, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def edit_bed_category(id: int, b: BedCategoryIn, db: Session, u: CurrentUser):
     one(db, "SELECT 1 x FROM md_bed_category WHERE id=:i", i=id) or _nf()
     if not b.is_active and one(db, "SELECT 1 x FROM md_bed WHERE bed_category_id=:i AND is_active LIMIT 1", i=id):
         raise HTTPException(400, "Category is in use by beds and cannot be deactivated")
@@ -51,23 +35,12 @@ def edit_bed_category(id: int, b: BedCategoryIn, db: Session = Depends(get_hms),
     return r
 
 
-# ---------------- Bed Status master ----------------
-class BedStatusIn(BaseModel):
-    name: str = Field(min_length=2, max_length=30)
-    description: str | None = None
-    color: str = Field(default="slate", pattern=r"^(green|red|amber|blue|slate)$")
-    is_default: bool = False
-    is_active: bool = True
-
-
-@router.get("/bed-statuses")
-def bed_statuses(active_only: bool = False, db: Session = Depends(get_hms), _: CurrentUser = Depends(current_user)):
+def bed_statuses(active_only: bool, db: Session, _: CurrentUser = None):
     return rows(db, "SELECT s.*, (SELECT count(*) FROM md_bed b WHERE b.bed_status_id=s.id) AS beds_count FROM md_bed_status s "
                     + ("WHERE s.is_active " if active_only else "") + "ORDER BY s.id")
 
 
-@router.get("/bed-statuses/{id}")
-def get_bed_status(id: int, db: Session = Depends(get_hms), _: CurrentUser = Depends(current_user)):
+def get_bed_status(id: int, db: Session, _: CurrentUser = None):
     return one(db, "SELECT * FROM md_bed_status WHERE id=:i", i=id) or _nf()
 
 
@@ -85,8 +58,7 @@ def _status_rules(db, b: BedStatusIn, cur: dict | None):
             raise HTTPException(400, "Status is in use by beds and cannot be deactivated")
 
 
-@router.post("/bed-statuses", status_code=201)
-def add_bed_status(b: BedStatusIn, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def add_bed_status(b: BedStatusIn, db: Session, u: CurrentUser):
     _status_rules(db, b, None)
     if b.is_default:
         db.execute(text("UPDATE md_bed_status SET is_default=FALSE"))
@@ -96,8 +68,7 @@ def add_bed_status(b: BedStatusIn, db: Session = Depends(get_hms), u: CurrentUse
     return r
 
 
-@router.put("/bed-statuses/{id}")
-def edit_bed_status(id: int, b: BedStatusIn, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def edit_bed_status(id: int, b: BedStatusIn, db: Session, u: CurrentUser):
     cur = one(db, "SELECT * FROM md_bed_status WHERE id=:i", i=id) or _nf()
     _status_rules(db, b, cur)
     if b.is_default:
@@ -106,14 +77,6 @@ def edit_bed_status(id: int, b: BedStatusIn, db: Session = Depends(get_hms), u: 
         is_active=:is_active,updated_by=:u,updated_at=now() WHERE id=:id RETURNING *""", id=id, u=u.user_id, **b.model_dump())
     commit(db)
     return r
-
-
-# ---------------- Ward ----------------
-class WardIn(BaseModel):
-    department_id: int
-    name: str = Field(min_length=2, max_length=150)
-    ward_type: Literal["ITU", "General", "Executive"]
-    is_active: bool = True
 
 
 WARD_SQL = """SELECT w.*, d.name AS department_name,
@@ -126,19 +89,15 @@ def _check_dept(db, t, dept_id):
         raise HTTPException(400, "Department does not belong to this tenant or is inactive")
 
 
-@router.get("/wards")
-def list_wards(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_wards(t: int, db: Session):
     return rows(db, WARD_SQL + " ORDER BY w.name", t=t)
 
 
-@router.get("/wards/{id}")
-def get_ward(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get_ward(id: int, t: int, db: Session):
     return one(db, WARD_SQL + " AND w.id=:i", t=t, i=id) or _nf()
 
 
-@router.post("/wards", status_code=201)
-def add_ward(b: WardIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-             u: CurrentUser = Depends(current_user)):
+def add_ward(b: WardIn, t: int, db: Session, u: CurrentUser):
     _check_dept(db, t, b.department_id)
     r = one(db, """INSERT INTO md_ward(tenant_id,department_id,code,name,ward_type,is_active,created_by,updated_by)
         VALUES (:t,:department_id,""" + gen("WRD", "seq_ward_code") + """,:name,:ward_type,:is_active,:u,:u) RETURNING id""", t=t, u=u.user_id, **b.model_dump())
@@ -146,9 +105,7 @@ def add_ward(b: WardIn, t: int = Depends(tenant_id), db: Session = Depends(get_h
     return get_ward(r["id"], t, db)
 
 
-@router.put("/wards/{id}")
-def edit_ward(id: int, b: WardIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-              u: CurrentUser = Depends(current_user)):
+def edit_ward(id: int, b: WardIn, t: int, db: Session, u: CurrentUser):
     _check_dept(db, t, b.department_id)
     r = one(db, """UPDATE md_ward SET department_id=:department_id,name=:name,ward_type=:ward_type,
         is_active=:is_active,updated_by=:u,updated_at=now() WHERE id=:id AND tenant_id=:t RETURNING id""",
@@ -157,29 +114,17 @@ def edit_ward(id: int, b: WardIn, t: int = Depends(tenant_id), db: Session = Dep
     return get_ward(id, t, db) if r else _nf()
 
 
-# ---------------- Bed ----------------
-class BedIn(BaseModel):
-    ward_id: int
-    bed_no: str = Field(min_length=1, max_length=20, pattern=r"^[A-Za-z0-9\-/ ]+$")
-    bed_category_id: int
-    bed_status_id: int | None = None   # defaults to Vacant
-    remarks: str | None = None
-    is_active: bool = True
-
-
 BED_SQL = """SELECT b.*, w.name AS ward_name, w.code AS ward_code, c.name AS category_name, s.name AS status_name, s.color AS status_color
   FROM md_bed b JOIN md_ward w ON w.id=b.ward_id JOIN md_bed_category c ON c.id=b.bed_category_id
   JOIN md_bed_status s ON s.id=b.bed_status_id WHERE b.tenant_id=:t"""
 
 
-@router.get("/beds")
-def list_beds(ward_id: int | None = None, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_beds(ward_id: int | None, t: int, db: Session):
     sql = BED_SQL + (" AND b.ward_id=:w" if ward_id else "") + " ORDER BY w.name, b.bed_no"
     return rows(db, sql, t=t, w=ward_id)
 
 
-@router.get("/beds/{id}")
-def get_bed(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get_bed(id: int, t: int, db: Session):
     return one(db, BED_SQL + " AND b.id=:i", t=t, i=id) or _nf()
 
 
@@ -194,9 +139,7 @@ def _not_occupied(db, status_id: int):
         raise HTTPException(400, "A bed becomes occupied only when it is allotted to an admission")
 
 
-@router.post("/beds", status_code=201)
-def add_bed(b: BedIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-            u: CurrentUser = Depends(current_user)):
+def add_bed(b: BedIn, t: int, db: Session, u: CurrentUser):
     _bed_checks(db, t, b)
     sid = b.bed_status_id or one(db, "SELECT id FROM md_bed_status WHERE is_default AND is_active")["id"]
     _not_occupied(db, sid)
@@ -211,9 +154,7 @@ def add_bed(b: BedIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms
     return get_bed(r["id"], t, db)
 
 
-@router.put("/beds/{id}")
-def edit_bed(id: int, b: BedIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-             u: CurrentUser = Depends(current_user)):
+def edit_bed(id: int, b: BedIn, t: int, db: Session, u: CurrentUser):
     cur = one(db, "SELECT bed_status_id FROM md_bed WHERE id=:i AND tenant_id=:t", i=id, t=t) or _nf()
     _bed_checks(db, t, b)
     held = one(db, "SELECT b.ward_id, b.bed_status_id FROM md_bed b JOIN td_bed_history h ON h.bed_id=b.id AND h.to_at IS NULL WHERE b.id=:i", i=id)
@@ -232,3 +173,9 @@ def edit_bed(id: int, b: BedIn, t: int = Depends(tenant_id), db: Session = Depen
             **b.model_dump(exclude={"bed_status_id"}))
     commit(db)
     return get_bed(id, t, db)
+
+
+def set_bed_status(db, bed_id: int, name: str, user: str, since: datetime | None = None, note: str | None = None):
+    db.execute(text("""UPDATE md_bed SET bed_status_id=(SELECT id FROM md_bed_status WHERE name=:n LIMIT 1),
+        status_since=COALESCE(:s, now()), status_note=:note, updated_by=:u, updated_at=now() WHERE id=:b"""),
+               dict(n=name, u=user, b=bed_id, s=since, note=note))

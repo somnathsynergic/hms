@@ -21,10 +21,11 @@ from ..modules.hospital_setup import controller as hospital_setup, models as hos
 from ..modules.staff import controller as staff, models as staff_models
 from ..modules.tariff import controller as tariff, controller_rates as tariff_rates, models as tariff_models
 from ..modules.vendor import controller as vendor, models as vendor_models
+from ..modules.ward_bed import controller as ward_bed, models as ward_bed_models
 from ..shared.database import get_hms, hms_engine
 from ..shared.db_helpers import one, rows
 from ..shared.security import CurrentUser, current_user
-from . import masters, products, stock
+from . import products, stock
 
 
 router = APIRouter(prefix="/bulk", tags=["bulk upload"])
@@ -87,11 +88,11 @@ MASTERS = {
         dup="SELECT 1 x FROM md_tenant WHERE lower(name)=lower(:name)"),
     "departments": Master("Department", hospital_setup_models.DeptIn, scoped(hospital_setup.add_dept), [NAME, DESC, active()], tenant=True,
                           dup="SELECT 1 x FROM md_department WHERE tenant_id=:t AND lower(name)=lower(:name)"),
-    "wards": Master("Ward", masters.WardIn, scoped(masters.add_ward), [
+    "wards": Master("Ward", ward_bed_models.WardIn, scoped(ward_bed.add_ward), [
         Col("department", "Department name or code", True, key="department_id", ref="md_department", tenant=True),
         NAME, Col("ward_type", req=True, choices=("ITU", "General", "Executive")), active()], tenant=True,
         dup="SELECT 1 x FROM md_ward WHERE tenant_id=:t AND lower(name)=lower(:name)"),
-    "beds": Master("Bed", masters.BedIn, scoped(masters.add_bed), [
+    "beds": Master("Bed", ward_bed_models.BedIn, scoped(ward_bed.add_bed), [
         Col("ward", "Ward name or code", True, key="ward_id", ref="md_ward", tenant=True),
         Col("bed_no", "Letters, numbers, - and /", True),
         Col("bed_category", "Bed category name or code", True, key="bed_category_id", ref="md_bed_category"),
@@ -112,8 +113,8 @@ MASTERS = {
     "schemes": Master("Scheme", tariff_models.SchemeIn, plain(tariff.add_scheme), [
         Col("payment_category", "Payment category name or code", True, key="payment_category_id", ref="md_payment_category"),
         NAME, DESC, active()]),
-    "bed-categories": Master("Bed Category", masters.BedCategoryIn, plain(masters.add_bed_category), [NAME, DESC, ORDER, active()]),
-    "bed-statuses": Master("Bed Status", masters.BedStatusIn, plain(masters.add_bed_status), [
+    "bed-categories": Master("Bed Category", ward_bed_models.BedCategoryIn, plain(ward_bed.add_bed_category), [NAME, DESC, ORDER, active()]),
+    "bed-statuses": Master("Bed Status", ward_bed_models.BedStatusIn, plain(ward_bed.add_bed_status), [
         NAME, DESC, Col("color", choices=("green", "red", "amber", "blue", "slate")), Col("is_default", "Only one status can be the default", kind="bool"), active()]),
     "staff-categories": Master("Staff Category", staff_models.StaffCategoryIn, plain(staff.add_staff_category), [
         NAME, Col("code_prefix", "2 to 4 letters, e.g. DR", True), DESC, ORDER, active()]),

@@ -1,22 +1,16 @@
 """Bed board (BED-1) and the states a free bed moves through (BED-3)."""
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.db_helpers import _nf, commit, one, rows
-from ..shared.models import Trimmed
-from ..shared.security import CurrentUser, current_user, tenant_id
-from .admissions import set_bed_status
+from ...shared.db_helpers import _nf, commit, one, rows
+from ...shared.security import CurrentUser
+from .controller import set_bed_status
+from .models import BedActionIn
 
 
-router = APIRouter(prefix="/bed-board")
-
-
-@router.get("")
-def board(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def board(t: int, db: Session):
     """Every active bed with its state and patient, and the admitted patients who have no bed."""
     beds = rows(db, """SELECT b.id, b.bed_no, b.ward_id, w.name AS ward_name, w.ward_type, c.name AS category_name,
           s.name AS status_name, b.status_since, b.status_note,
@@ -38,13 +32,7 @@ def board(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
     return {"beds": beds, "waiting": waiting}
 
 
-class BedActionIn(Trimmed):
-    reason: str | None = Field(default=None, max_length=300)
-
-
-@router.post("/{bed_id}/{action}")
-def bed_action(bed_id: int, action: Literal["ready", "block", "unblock"], b: BedActionIn, t: int = Depends(tenant_id),
-               db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def bed_action(bed_id: int, action: Literal["ready", "block", "unblock"], b: BedActionIn, t: int, db: Session, u: CurrentUser):
     """Cleaning -> free (ready); free or cleaning -> blocked; blocked -> cleaning (unblock)."""
     bed = one(db, """SELECT s.name AS status, EXISTS (SELECT 1 FROM td_bed_history h WHERE h.bed_id=b.id AND h.to_at IS NULL) AS held
         FROM md_bed b JOIN md_bed_status s ON s.id=b.bed_status_id
