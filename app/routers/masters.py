@@ -13,48 +13,6 @@ from ..shared.security import CurrentUser, current_user, tenant_id
 router = APIRouter(tags=["masters"])
 
 
-# ---------------- Medical Staff Category master ----------------
-class StaffCategoryIn(BaseModel):
-    name: str = Field(min_length=2, max_length=60)
-    code_prefix: str = Field(pattern=r"^[A-Za-z]{2,4}$", description="Prefix for staff codes, e.g. DR")
-    description: str | None = None
-    sort_order: int = Field(default=0, ge=0, le=999)
-    is_active: bool = True
-
-
-@router.get("/staff-categories")
-def staff_categories(active_only: bool = False, db: Session = Depends(get_hms), _: CurrentUser = Depends(current_user)):
-    return rows(db, "SELECT c.*, (SELECT count(*) FROM md_designation d WHERE d.staff_category_id=c.id) AS designations_count, "
-                    "(SELECT count(*) FROM md_employee e WHERE e.staff_category_id=c.id) AS employees_count FROM md_staff_category c "
-                    + ("WHERE c.is_active " if active_only else "") + "ORDER BY c.sort_order, c.id")
-
-
-@router.get("/staff-categories/{id}")
-def get_staff_category(id: int, db: Session = Depends(get_hms), _: CurrentUser = Depends(current_user)):
-    return one(db, "SELECT * FROM md_staff_category WHERE id=:i", i=id) or _nf()
-
-
-@router.post("/staff-categories", status_code=201)
-def add_staff_category(b: StaffCategoryIn, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
-    r = one(db, """INSERT INTO md_staff_category(code,name,code_prefix,description,sort_order,is_active,created_by,updated_by)
-        VALUES (""" + gen("MSC", "seq_staff_category_code") + """,trim(:name),upper(:code_prefix),:description,:sort_order,:is_active,:u,:u) RETURNING *""", u=u.user_id, **b.model_dump())
-    commit(db)
-    return r
-
-
-@router.put("/staff-categories/{id}")
-def edit_staff_category(id: int, b: StaffCategoryIn, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
-    cur = one(db, "SELECT code_prefix FROM md_staff_category WHERE id=:i", i=id) or _nf()
-    if b.code_prefix.upper() != cur["code_prefix"] and one(db, "SELECT 1 x FROM md_employee WHERE staff_category_id=:i LIMIT 1", i=id):
-        raise HTTPException(400, "Staff code prefix cannot be changed once employees exist in this category")
-    if not b.is_active and one(db, "SELECT 1 x FROM md_designation WHERE staff_category_id=:i AND is_active LIMIT 1", i=id):
-        raise HTTPException(400, "Deactivate this category's designations first")
-    r = one(db, """UPDATE md_staff_category SET name=trim(:name),code_prefix=upper(:code_prefix),description=:description,sort_order=:sort_order,is_active=:is_active,
-        updated_by=:u,updated_at=now() WHERE id=:id RETURNING *""", id=id, u=u.user_id, **b.model_dump())
-    commit(db)
-    return r
-
-
 # ---------------- Bed Category master ----------------
 class BedCategoryIn(BaseModel):
     name: str = Field(min_length=2, max_length=50)

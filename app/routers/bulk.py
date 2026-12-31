@@ -18,12 +18,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..modules.hospital_setup import controller as hospital_setup, models as hospital_setup_models
+from ..modules.staff import controller as staff, models as staff_models
 from ..modules.tariff import controller as tariff, controller_rates as tariff_rates, models as tariff_models
 from ..modules.vendor import controller as vendor, models as vendor_models
 from ..shared.database import get_hms, hms_engine
 from ..shared.db_helpers import one, rows
 from ..shared.security import CurrentUser, current_user
-from . import hrms, masters, products, stock
+from . import masters, products, stock
 
 
 router = APIRouter(prefix="/bulk", tags=["bulk upload"])
@@ -114,13 +115,13 @@ MASTERS = {
     "bed-categories": Master("Bed Category", masters.BedCategoryIn, plain(masters.add_bed_category), [NAME, DESC, ORDER, active()]),
     "bed-statuses": Master("Bed Status", masters.BedStatusIn, plain(masters.add_bed_status), [
         NAME, DESC, Col("color", choices=("green", "red", "amber", "blue", "slate")), Col("is_default", "Only one status can be the default", kind="bool"), active()]),
-    "staff-categories": Master("Staff Category", masters.StaffCategoryIn, plain(masters.add_staff_category), [
+    "staff-categories": Master("Staff Category", staff_models.StaffCategoryIn, plain(staff.add_staff_category), [
         NAME, Col("code_prefix", "2 to 4 letters, e.g. DR", True), DESC, ORDER, active()]),
-    "designations": Master("Designation", hrms.DesignationIn, plain(hrms.add_designation), [
+    "designations": Master("Designation", staff_models.DesignationIn, plain(staff.add_designation), [
         Col("staff_category", "Staff category name or code", True, key="staff_category_id", ref="md_staff_category"), NAME, active()]),
-    "employees": Master("Employee", hrms.EmployeeIn, scoped(hrms.add_employee), [
+    "employees": Master("Employee", staff_models.EmployeeIn, scoped(staff.add_employee), [
         Col("staff_category", "Staff category name or code", True, key="staff_category_id", ref="md_staff_category"),
-        Col("title", req=True, choices=hrms.TITLES), Col("full_name", req=True),
+        Col("title", req=True, choices=staff_models.TITLES), Col("full_name", req=True),
         Col("designation", "Designation name or code, within the staff category", True, key="designation_id", ref="md_designation", scope=("staff_category_id", "staff_category_id")),
         Col("mobile", "10 digits"), Col("registration_no"), Col("status", choices=("Active", "Inactive"))], tenant=True,
         dup="SELECT 1 x FROM md_employee WHERE tenant_id=:t AND lower(full_name)=lower(:full_name) AND designation_id=:designation_id"),

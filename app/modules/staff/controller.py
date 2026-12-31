@@ -1,22 +1,38 @@
-import re
-
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import field_validator, BaseModel, Field
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.db_helpers import _nf, commit, gen, one, rows
-from ..shared.security import CurrentUser, current_user, tenant_id
+from ...shared.db_helpers import _nf, commit, gen, one, rows
+from ...shared.security import CurrentUser
+from .models import DesignationIn, EmployeeIn, StaffCategoryIn
 
 
-router = APIRouter(tags=["hrms"])
+def staff_categories(active_only: bool, db: Session, _: CurrentUser = None):
+    return rows(db, "SELECT c.*, (SELECT count(*) FROM md_designation d WHERE d.staff_category_id=c.id) AS designations_count, "
+                    "(SELECT count(*) FROM md_employee e WHERE e.staff_category_id=c.id) AS employees_count FROM md_staff_category c "
+                    + ("WHERE c.is_active " if active_only else "") + "ORDER BY c.sort_order, c.id")
 
 
-# ---------------- Designation master ----------------
-class DesignationIn(BaseModel):
-    staff_category_id: int
-    name: str = Field(min_length=2, max_length=100)
-    is_active: bool = True
+def get_staff_category(id: int, db: Session, _: CurrentUser = None):
+    return one(db, "SELECT * FROM md_staff_category WHERE id=:i", i=id) or _nf()
+
+
+def add_staff_category(b: StaffCategoryIn, db: Session, u: CurrentUser):
+    r = one(db, """INSERT INTO md_staff_category(code,name,code_prefix,description,sort_order,is_active,created_by,updated_by)
+        VALUES (""" + gen("MSC", "seq_staff_category_code") + """,trim(:name),upper(:code_prefix),:description,:sort_order,:is_active,:u,:u) RETURNING *""", u=u.user_id, **b.model_dump())
+    commit(db)
+    return r
+
+
+def edit_staff_category(id: int, b: StaffCategoryIn, db: Session, u: CurrentUser):
+    cur = one(db, "SELECT code_prefix FROM md_staff_category WHERE id=:i", i=id) or _nf()
+    if b.code_prefix.upper() != cur["code_prefix"] and one(db, "SELECT 1 x FROM md_employee WHERE staff_category_id=:i LIMIT 1", i=id):
+        raise HTTPException(400, "Staff code prefix cannot be changed once employees exist in this category")
+    if not b.is_active and one(db, "SELECT 1 x FROM md_designation WHERE staff_category_id=:i AND is_active LIMIT 1", i=id):
+        raise HTTPException(400, "Deactivate this category's designations first")
+    r = one(db, """UPDATE md_staff_category SET name=trim(:name),code_prefix=upper(:code_prefix),description=:description,sort_order=:sort_order,is_active=:is_active,
+        updated_by=:u,updated_at=now() WHERE id=:id RETURNING *""", id=id, u=u.user_id, **b.model_dump())
+    commit(db)
+    return r
 
 
 DSG_SQL = """SELECT d.*, c.name AS staff_category_name,
@@ -24,14 +40,12 @@ DSG_SQL = """SELECT d.*, c.name AS staff_category_name,
   FROM md_designation d JOIN md_staff_category c ON c.id=d.staff_category_id"""
 
 
-@router.get("/designations")
-def designations(staff_category_id: int | None = None, active_only: bool = False, db: Session = Depends(get_hms), _: CurrentUser = Depends(current_user)):
+def designations(staff_category_id: int | None, active_only: bool, db: Session, _: CurrentUser = None):
     w = [x for x in ("d.staff_category_id=:c" if staff_category_id else "", "d.is_active" if active_only else "") if x]
     return rows(db, DSG_SQL + (" WHERE " + " AND ".join(w) if w else "") + " ORDER BY c.sort_order, d.id", c=staff_category_id)
 
 
-@router.get("/designations/{id}")
-def get_designation(id: int, db: Session = Depends(get_hms), _: CurrentUser = Depends(current_user)):
+def get_designation(id: int, db: Session, _: CurrentUser = None):
     return one(db, DSG_SQL + " WHERE d.id=:i", i=id) or _nf()
 
 
@@ -40,8 +54,7 @@ def _cat_ok(db, cid):
         raise HTTPException(400, "Staff category is inactive or invalid")
 
 
-@router.post("/designations", status_code=201)
-def add_designation(b: DesignationIn, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def add_designation(b: DesignationIn, db: Session, u: CurrentUser):
     _cat_ok(db, b.staff_category_id)
     r = one(db, """INSERT INTO md_designation(code,staff_category_id,name,is_active,created_by,updated_by)
         VALUES (""" + gen("DSG", "seq_designation_code") + """,:staff_category_id,trim(:name),:is_active,:u,:u) RETURNING id""", u=u.user_id, **b.model_dump())
@@ -49,8 +62,7 @@ def add_designation(b: DesignationIn, db: Session = Depends(get_hms), u: Current
     return get_designation(r["id"], db)
 
 
-@router.put("/designations/{id}")
-def edit_designation(id: int, b: DesignationIn, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def edit_designation(id: int, b: DesignationIn, db: Session, u: CurrentUser):
     cur = one(db, "SELECT staff_category_id FROM md_designation WHERE id=:i", i=id) or _nf()
     used = one(db, "SELECT 1 x FROM md_employee WHERE designation_id=:i LIMIT 1", i=id)
     if b.staff_category_id != cur["staff_category_id"]:
@@ -65,58 +77,16 @@ def edit_designation(id: int, b: DesignationIn, db: Session = Depends(get_hms), 
     return get_designation(id, db)
 
 
-# ---------------- Employee master ----------------
-TITLES = ("Dr.", "Mr.", "Ms.", "Mrs.", "Sr.")
-
-
-class EmployeeIn(BaseModel):
-    staff_category_id: int
-    title: str
-    full_name: str = Field(min_length=2, max_length=150)
-    designation_id: int
-    mobile: str | None = None
-    registration_no: str | None = Field(default=None, max_length=50)
-    status: str = "Active"
-
-    @field_validator("title")
-    @classmethod
-    def _t(cls, v):
-        if v not in TITLES:
-            raise ValueError("Title must be one of " + " / ".join(TITLES))
-        return v
-
-    @field_validator("status")
-    @classmethod
-    def _s(cls, v):
-        if v not in ("Active", "Inactive"):
-            raise ValueError("Status must be Active or Inactive")
-        return v
-
-    @field_validator("mobile")
-    @classmethod
-    def _m(cls, v):
-        if v and not re.fullmatch(r"\d{10}", v):
-            raise ValueError("Mobile must be 10 digits")
-        return v or None
-
-    @field_validator("registration_no")
-    @classmethod
-    def _r(cls, v):
-        return (v or "").strip() or None
-
-
 EMP_SQL = """SELECT e.*, c.name AS staff_category_name, d.name AS designation_name
   FROM md_employee e JOIN md_staff_category c ON c.id=e.staff_category_id JOIN md_designation d ON d.id=e.designation_id
   WHERE e.tenant_id=:t"""
 
 
-@router.get("/employees")
-def employees(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def employees(t: int, db: Session):
     return rows(db, EMP_SQL + " ORDER BY e.id DESC", t=t)
 
 
-@router.get("/employees/{id}")
-def get_employee(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get_employee(id: int, t: int, db: Session):
     return one(db, EMP_SQL + " AND e.id=:i", t=t, i=id) or _nf()
 
 
@@ -129,8 +99,7 @@ def _emp_checks(db, b: EmployeeIn, new: bool):
     return d
 
 
-@router.post("/employees", status_code=201)
-def add_employee(b: EmployeeIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def add_employee(b: EmployeeIn, t: int, db: Session, u: CurrentUser):
     d = _emp_checks(db, b, True)
     if not d["is_active"]:
         raise HTTPException(400, "Designation is inactive")
@@ -144,8 +113,7 @@ def add_employee(b: EmployeeIn, t: int = Depends(tenant_id), db: Session = Depen
     return get_employee(r["id"], t, db)
 
 
-@router.put("/employees/{id}")
-def edit_employee(id: int, b: EmployeeIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def edit_employee(id: int, b: EmployeeIn, t: int, db: Session, u: CurrentUser):
     cur = one(db, "SELECT staff_category_id, designation_id FROM md_employee WHERE id=:i AND tenant_id=:t", i=id, t=t) or _nf()
     if b.staff_category_id != cur["staff_category_id"]:
         raise HTTPException(400, "Staff category cannot be changed because it is part of the staff code")
