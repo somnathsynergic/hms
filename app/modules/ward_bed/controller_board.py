@@ -4,6 +4,7 @@ from typing import Literal
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from ...config import constants
 from ...shared.db_helpers import _nf, commit, one, rows
 from ...shared.security import CurrentUser
 from .controller import set_bed_status
@@ -41,18 +42,18 @@ def bed_action(bed_id: int, action: Literal["ready", "block", "unblock"], b: Bed
         raise HTTPException(409, "A patient is in this bed. Transfer or discharge them first")
     status = bed["status"]
     if action == "ready":
-        if status != "Cleaning":
+        if status != constants.BED_CLEANING:
             raise HTTPException(409, "Only a bed waiting for cleaning can be marked ready")
-        set_bed_status(db, bed_id, "Vacant", u.user_id)
+        set_bed_status(db, bed_id, constants.BED_VACANT, u.user_id)
     elif action == "block":
-        if status not in ("Vacant", "Cleaning"):
+        if status not in (constants.BED_VACANT, constants.BED_CLEANING):
             raise HTTPException(409, "Only a free or cleaning bed can be blocked")
         if not b.reason or len(b.reason) < 3:
             raise HTTPException(400, "Enter why the bed is being blocked")
-        set_bed_status(db, bed_id, "Blocked", u.user_id, note=b.reason)
+        set_bed_status(db, bed_id, constants.BED_BLOCKED, u.user_id, note=b.reason)
     else:
-        if status in ("Vacant", "Cleaning"):
+        if status in (constants.BED_VACANT, constants.BED_CLEANING):
             raise HTTPException(409, "This bed is not blocked")
-        set_bed_status(db, bed_id, "Cleaning", u.user_id)
+        set_bed_status(db, bed_id, constants.BED_CLEANING, u.user_id)
     commit(db)
     return {"ok": True}

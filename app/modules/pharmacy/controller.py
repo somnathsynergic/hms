@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ...config import constants
 from ...shared.db_helpers import _nf, commit, one, rows
 from ...shared.numbering import next_number
 from ...shared.pricing import price_line
@@ -112,7 +113,7 @@ def add_issue(b: IssueIn, t: int, db: Session, u: CurrentUser):
                 reason = line.batch_reason
                 if len(reason or "") < 3:
                     raise HTTPException(400, f"Item {n}: batch {earlier['batch_no']} of {name} expires first. Use it, or give a reason")
-        if attrs.get("drug_schedule") in ("H1", "X", "Narcotic") and not b.prescriber_id:
+        if attrs.get("drug_schedule") in constants.CONTROLLED_SCHEDULES and not b.prescriber_id:
             raise HTTPException(400, f"Item {n}: {name} is a controlled medicine. Select the prescriber")
         implant = bool(attrs.get("implant"))
         serial = (line.serial_no or "").upper() or None

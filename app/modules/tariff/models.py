@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import model_validator, BaseModel, Field
 
+from ...config import constants
 from ...shared.models import Trimmed
 
 
@@ -37,17 +38,17 @@ class Dated(Trimmed):
 
 
 class PackageIn(Dated):
-    payer_type: Literal["Ayushman Bharat", "Medical insurance", "Direct cash"]
+    payer_type: Literal[constants.PAYER_TYPES]
     code: str = Field(min_length=1, max_length=30)
     name: str = Field(min_length=2, max_length=200)
     upper_limit: float = Field(gt=0, lt=1e12)
 
 
 class RateIn(Dated):
-    charge_type: Literal["Day rate", "Test", "Procedure", "Equipment"]
-    ward_type: Literal["ITU", "General", "Executive"] | None = None
+    charge_type: Literal[constants.CHARGE_TYPES]
+    ward_type: Literal[constants.WARD_TYPES] | None = None
     name: str | None = Field(default=None, max_length=200)
-    unit: Literal["Per day", "Per hour", "Per test", "Per procedure"] | None = None
+    unit: Literal[constants.RATE_UNITS] | None = None
 
     @model_validator(mode="after")
     def _by_type(self):
@@ -61,7 +62,7 @@ class RateIn(Dated):
         if not self.name or len(self.name) < 2:
             raise ValueError("Enter the name of the test, procedure or equipment")
         if self.charge_type == "Equipment":
-            if self.unit not in ("Per day", "Per hour"):
+            if self.unit not in constants.EQUIPMENT_RATE_UNITS:
                 raise ValueError("Equipment is charged per day or per hour")
         else:
             self.unit = "Per test" if self.charge_type == "Test" else "Per procedure"

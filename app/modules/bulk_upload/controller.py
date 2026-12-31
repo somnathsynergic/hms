@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ...config import constants
 from ...shared.database import hms_engine
 from ...shared.db_helpers import one, rows
 from ...shared.security import CurrentUser
@@ -26,9 +27,6 @@ from ..staff import controller as staff, models as staff_models
 from ..tariff import controller as tariff, controller_rates as tariff_rates, models as tariff_models
 from ..vendor import controller as vendor, models as vendor_models
 from ..ward_bed import controller as ward_bed, models as ward_bed_models
-
-
-MAX_BYTES, MAX_ROWS = 5_000_000, 2000
 
 
 @dataclass
@@ -79,13 +77,13 @@ NAME = Col("name", req=True)
 
 MASTERS = {
     "tenants": Master("Tenant", hospital_setup_models.TenantIn, plain(hospital_setup.add_tenant), [
-        NAME, Col("tenant_type", choices=("HOSPITAL", "OPERATOR")), Col("address"), Col("phone"), Col("email"), active()],
+        NAME, Col("tenant_type", choices=constants.TENANT_TYPES), Col("address"), Col("phone"), Col("email"), active()],
         dup="SELECT 1 x FROM md_tenant WHERE lower(name)=lower(:name)"),
     "departments": Master("Department", hospital_setup_models.DeptIn, scoped(hospital_setup.add_dept), [NAME, DESC, active()], tenant=True,
                           dup="SELECT 1 x FROM md_department WHERE tenant_id=:t AND lower(name)=lower(:name)"),
     "wards": Master("Ward", ward_bed_models.WardIn, scoped(ward_bed.add_ward), [
         Col("department", "Department name or code", True, key="department_id", ref="md_department", tenant=True),
-        NAME, Col("ward_type", req=True, choices=("ITU", "General", "Executive")), active()], tenant=True,
+        NAME, Col("ward_type", req=True, choices=constants.WARD_TYPES), active()], tenant=True,
         dup="SELECT 1 x FROM md_ward WHERE tenant_id=:t AND lower(name)=lower(:name)"),
     "beds": Master("Bed", ward_bed_models.BedIn, scoped(ward_bed.add_bed), [
         Col("ward", "Ward name or code", True, key="ward_id", ref="md_ward", tenant=True),
@@ -94,14 +92,14 @@ MASTERS = {
         Col("bed_status", "Default status if left empty", key="bed_status_id", ref="md_bed_status"),
         Col("remarks"), active()], tenant=True),
     "packages": Master("Package", tariff_models.PackageIn, scoped(tariff_rates.add_package), [
-        Col("payer_type", req=True, choices=("Ayushman Bharat", "Medical insurance", "Direct cash")), Col("code", req=True), NAME,
+        Col("payer_type", req=True, choices=constants.PAYER_TYPES), Col("code", req=True), NAME,
         Col("amount", req=True, kind="number"), Col("upper_limit", "Limit in rupees", True, kind="number"), Col("effective_from", "DD-MM-YYYY or YYYY-MM-DD", True, kind="date"),
         Col("effective_to", "Leave empty if it has no end date", kind="date"), active()], tenant=True),
     "rates": Master("Rate", tariff_models.RateIn, scoped(tariff_rates.add_rate), [
-        Col("charge_type", req=True, choices=("Day rate", "Test", "Procedure", "Equipment")),
-        Col("ward_type", "Day rate only", choices=("ITU", "General", "Executive")),
+        Col("charge_type", req=True, choices=constants.CHARGE_TYPES),
+        Col("ward_type", "Day rate only", choices=constants.WARD_TYPES),
         Col("name", "Test, procedure or equipment. Leave empty for a day rate"),
-        Col("unit", "Equipment only: per day or per hour", choices=("Per day", "Per hour")),
+        Col("unit", "Equipment only: per day or per hour", choices=constants.EQUIPMENT_RATE_UNITS),
         Col("amount", req=True, kind="number"), Col("effective_from", "DD-MM-YYYY or YYYY-MM-DD", True, kind="date"),
         Col("effective_to", "Leave empty if it has no end date", kind="date"), active()], tenant=True),
     "payment-categories": Master("Payment Category", tariff_models.PaymentCategoryIn, plain(tariff.add_payment_category), [NAME, DESC, ORDER, active()]),
@@ -110,21 +108,21 @@ MASTERS = {
         NAME, DESC, active()]),
     "bed-categories": Master("Bed Category", ward_bed_models.BedCategoryIn, plain(ward_bed.add_bed_category), [NAME, DESC, ORDER, active()]),
     "bed-statuses": Master("Bed Status", ward_bed_models.BedStatusIn, plain(ward_bed.add_bed_status), [
-        NAME, DESC, Col("color", choices=("green", "red", "amber", "blue", "slate")), Col("is_default", "Only one status can be the default", kind="bool"), active()]),
+        NAME, DESC, Col("color", choices=constants.BED_COLOURS), Col("is_default", "Only one status can be the default", kind="bool"), active()]),
     "staff-categories": Master("Staff Category", staff_models.StaffCategoryIn, plain(staff.add_staff_category), [
         NAME, Col("code_prefix", "2 to 4 letters, e.g. DR", True), DESC, ORDER, active()]),
     "designations": Master("Designation", staff_models.DesignationIn, plain(staff.add_designation), [
         Col("staff_category", "Staff category name or code", True, key="staff_category_id", ref="md_staff_category"), NAME, active()]),
     "employees": Master("Employee", staff_models.EmployeeIn, scoped(staff.add_employee), [
         Col("staff_category", "Staff category name or code", True, key="staff_category_id", ref="md_staff_category"),
-        Col("title", req=True, choices=staff_models.TITLES), Col("full_name", req=True),
+        Col("title", req=True, choices=constants.STAFF_TITLES), Col("full_name", req=True),
         Col("designation", "Designation name or code, within the staff category", True, key="designation_id", ref="md_designation", scope=("staff_category_id", "staff_category_id")),
-        Col("mobile", "10 digits"), Col("registration_no"), Col("status", choices=("Active", "Inactive"))], tenant=True,
+        Col("mobile", "10 digits"), Col("registration_no"), Col("status", choices=constants.ACTIVE_STATUSES)], tenant=True,
         dup="SELECT 1 x FROM md_employee WHERE tenant_id=:t AND lower(full_name)=lower(:full_name) AND designation_id=:designation_id"),
     "manufacturers": Master("Manufacturer", vendor_models.ManufacturerIn, plain(vendor.add_manufacturer), [NAME, active()]),
     "vendors": Master("Vendor", vendor_models.VendorIn, plain(vendor.add_vendor), [
         NAME, Col("vendor_type", "Vendor type name", True, key="vendor_type_id", ref="md_vendor_type"),
-        Col("status", choices=("Active", "Inactive")), Col("onboarding_date", "YYYY-MM-DD; today if left empty", kind="date"),
+        Col("status", choices=constants.ACTIVE_STATUSES), Col("onboarding_date", "YYYY-MM-DD; today if left empty", kind="date"),
         Col("reg_address_line1", req=True), Col("reg_address_line2"), Col("reg_city", req=True), Col("reg_state", req=True),
         Col("reg_pincode", req=True), Col("reg_country", "India if left empty"),
         *[Col(f"{p}_{f}") for p in ("billing", "shipping") for f in ("address_line1", "city", "state", "pincode")],
@@ -133,7 +131,7 @@ MASTERS = {
         Col("phone_no", group="contacts"), Col("email", group="contacts"), Col("website", group="contacts"),
         Col("bank_name", "Primary bank account. Fill with account_no and ifsc_code", group="banking"), Col("account_no", group="banking"),
         Col("ifsc_code", group="banking"), Col("branch_name", group="banking"),
-        Col("payment_mode_pref", choices=("NEFT", "RTGS", "IMPS", "UPI", "Cheque"), group="banking")]),
+        Col("payment_mode_pref", choices=constants.PAYMENT_MODES, group="banking")]),
     "units": Master("Unit", inventory_models.NameIn, plain(inventory_products.SIMPLE["/units"].add), [NAME, active()]),
     "categories": Master("Category", inventory_models.NameIn, plain(inventory_products.SIMPLE["/categories"].add), [NAME, active()]),
     "subcategories": Master("Subcategory", inventory_models.SubcategoryIn, plain(inventory_products.SIMPLE["/subcategories"].add), [
@@ -205,8 +203,8 @@ def _download(wb, key):
 
 def _records(file: UploadFile, cols: list, max_rows: int):
     """Read an uploaded file into (row number, {column: text}) pairs, checking the header against the template."""
-    content = file.file.read(MAX_BYTES + 1)
-    if len(content) > MAX_BYTES:
+    content = file.file.read(constants.MAX_UPLOAD_BYTES + 1)
+    if len(content) > constants.MAX_UPLOAD_BYTES:
         raise HTTPException(400, "The file must be under 5 MB")
     table = _read(file.filename or "", content)
     header = [_cell(h).rstrip("*").strip().lower() for h in (table[0] if table else [])]
@@ -250,7 +248,7 @@ def stock_template(db: Session, _: CurrentUser = None):
         head.fill = PatternFill("solid", fgColor="B45309" if col.req else "0F766E")
         data.column_dimensions[letter].width = 20
         if col.kind != "number":
-            for r in range(2, inventory_models.MAX_ITEMS + 2):
+            for r in range(2, constants.MAX_STOCK_IN_ITEMS + 2):
                 data.cell(r, i).number_format = "@"
         if col.ref:
             names = _ref_values(db, col, None)
@@ -261,14 +259,14 @@ def stock_template(db: Session, _: CurrentUser = None):
                 dv = DataValidation(type="list", formula1=f"=Units!$A$1:$A${len(names)}", allow_blank=True)
                 dv.showErrorMessage = False
                 data.add_data_validation(dv)
-                dv.add(f"{letter}2:{letter}{inventory_models.MAX_ITEMS + 1}")
+                dv.add(f"{letter}2:{letter}{constants.MAX_STOCK_IN_ITEMS + 1}")
     for c, (head, width) in enumerate(zip(("Column", "Required", "What to enter"), (20, 10, 60)), 1):
         info.cell(1, c, head).font = Font(bold=True)
         info.column_dimensions[get_column_letter(c)].width = width
     for r, col in enumerate(STOCK_COLS, 2):
         for c, v in enumerate((col.name, "Yes" if col.req else "", col.note), 1):
             info.cell(r, c, v)
-    info.cell(len(STOCK_COLS) + 3, 1, f"One item per row, up to {inventory_models.MAX_ITEMS}. Uploading saves a draft stock-in; "
+    info.cell(len(STOCK_COLS) + 3, 1, f"One item per row, up to {constants.MAX_STOCK_IN_ITEMS}. Uploading saves a draft stock-in; "
                                       "stock increases only when you finalize it.")
     for c, (head, width) in enumerate(zip(("product_code", "name", "type", "unit"), (20, 45, 14, 14)), 1):
         items.cell(1, c, head).font = Font(bold=True)
@@ -281,7 +279,7 @@ def stock_template(db: Session, _: CurrentUser = None):
     if found:
         dv = DataValidation(type="list", formula1=f"=Products!$A$2:$A${len(found) + 1}", allow_blank=True)
         data.add_data_validation(dv)
-        dv.add(f"A2:A{inventory_models.MAX_ITEMS + 1}")
+        dv.add(f"A2:A{constants.MAX_STOCK_IN_ITEMS + 1}")
     return _download(wb, "stock-in")
 
 
@@ -305,7 +303,7 @@ def _stock_line(db, record, today):
 
 def stock_upload(file: UploadFile, x_tenant_id: int | None, db: Session, u: CurrentUser):
     tenant = _tenant(db, Master("Stock In", inventory_models.StockIn, None, [], tenant=True), x_tenant_id)
-    records = _records(file, STOCK_COLS, inventory_models.MAX_ITEMS)
+    records = _records(file, STOCK_COLS, constants.MAX_STOCK_IN_ITEMS)
     today, lines, errors = date.today(), [], []
     for number, record in records:
         try:
@@ -321,7 +319,7 @@ def stock_upload(file: UploadFile, x_tenant_id: int | None, db: Session, u: Curr
             if not item.startswith("Item "):
                 raise
             errors.append({"row": lines[int(item[5:]) - 1][0], "message": message})
-    return {"rows": len(records), "created": len(lines) if saved else 0, "errors": errors[:100], "error_count": len(errors),
+    return {"rows": len(records), "created": len(lines) if saved else 0, "errors": errors[:constants.MAX_UPLOAD_ERRORS], "error_count": len(errors),
             "id": saved and saved["id"], "entry_no": saved and saved["entry_no"]}
 
 
@@ -370,7 +368,7 @@ def template(key: str, x_tenant_id: int | None, db: Session, _: CurrentUser = No
             dv = DataValidation(type="list", formula1=f"=Lists!${lc}$2:${lc}${len(values) + 1}", allow_blank=True)
             dv.showErrorMessage = not col.ref  # a code may be typed instead of a name
             data.add_data_validation(dv)
-            dv.add(f"{letter}2:{letter}{MAX_ROWS + 1}")
+            dv.add(f"{letter}2:{letter}{constants.MAX_UPLOAD_ROWS + 1}")
         note = col.note or ("Choose from the list" if values else "")
         for c, v in enumerate((col.name, "Yes" if col.req else "", col.kind, note), 1):
             info.cell(i + 1, c, v).alignment = Alignment(wrap_text=True, vertical="top")
@@ -483,7 +481,7 @@ def upload(key: str, file: UploadFile, x_tenant_id: int | None, db: Session, u: 
     # current_user has already checked the CSRF token for this POST
     m = _master(key)
     tenant = _tenant(db, m, x_tenant_id)
-    records = _records(file, m.cols, MAX_ROWS)
+    records = _records(file, m.cols, constants.MAX_UPLOAD_ROWS)
 
     errors = []
     with hms_engine.connect() as conn:
@@ -499,4 +497,4 @@ def upload(key: str, file: UploadFile, x_tenant_id: int | None, db: Session, u: 
             finally:
                 row_db.close()
         outer.rollback() if errors else outer.commit()
-    return {"rows": len(records), "created": 0 if errors else len(records), "errors": errors[:100], "error_count": len(errors)}
+    return {"rows": len(records), "created": 0 if errors else len(records), "errors": errors[:constants.MAX_UPLOAD_ERRORS], "error_count": len(errors)}

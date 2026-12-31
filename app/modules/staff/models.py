@@ -2,6 +2,8 @@ import re
 
 from pydantic import field_validator, BaseModel, Field
 
+from ...config import constants
+
 
 # ---------------- Medical Staff Category master ----------------
 class StaffCategoryIn(BaseModel):
@@ -20,7 +22,6 @@ class DesignationIn(BaseModel):
 
 
 # ---------------- Employee master ----------------
-TITLES = ("Dr.", "Mr.", "Ms.", "Mrs.", "Sr.")
 
 
 class EmployeeIn(BaseModel):
@@ -35,14 +36,14 @@ class EmployeeIn(BaseModel):
     @field_validator("title")
     @classmethod
     def _t(cls, v):
-        if v not in TITLES:
-            raise ValueError("Title must be one of " + " / ".join(TITLES))
+        if v not in constants.STAFF_TITLES:
+            raise ValueError("Title must be one of " + " / ".join(constants.STAFF_TITLES))
         return v
 
     @field_validator("status")
     @classmethod
     def _s(cls, v):
-        if v not in ("Active", "Inactive"):
+        if v not in constants.ACTIVE_STATUSES:
             raise ValueError("Status must be Active or Inactive")
         return v
 

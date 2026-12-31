@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from ...config import constants
 from ...shared.models import Trimmed
 
 
@@ -22,8 +23,7 @@ class IssueIn(Trimmed):
     items: list[IssueLine] = Field(min_length=1, max_length=200)
 
 
-Reason = Literal["Expired", "Broken or physically damaged", "Leakage or spillage", "Contaminated or sterility lost",
-                 "Storage or cold-chain failure", "Recalled by manufacturer", "Lost or missing", "Others"]
+Reason = Literal[constants.DAMAGE_REASONS]
 
 
 # ---------------- Damage ----------------
@@ -33,14 +33,14 @@ class DamageIn(Trimmed):
     items: list[IssueLine] = Field(min_length=1, max_length=200)
     store_id: int | None = None
     note: str | None = Field(default=None, max_length=2000)
-    photo: str | None = Field(default=None, max_length=3_000_000, pattern=r"^data:(image/|application/pdf)")
+    photo: str | None = Field(default=None, max_length=constants.MAX_DATA_URL_CHARS, pattern=r"^data:(image/|application/pdf)")
 
 
 # ---------------- Return ----------------
 class ReturnLine(Trimmed):
     issue_item_id: int
     quantity: float = Field(gt=0, le=1_000_000, multiple_of=0.001)
-    condition: Literal["Resaleable", "Damaged", "Opened or unsealed"] = "Resaleable"
+    condition: Literal[constants.RETURN_CONDITIONS] = "Resaleable"
     reason: str | None = Field(default=None, max_length=300)
 
 

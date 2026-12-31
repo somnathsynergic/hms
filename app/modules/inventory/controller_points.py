@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ...config import constants
 from ...shared.db_helpers import _nf, commit, one, rows
 from ...shared.numbering import next_number
 from ...shared.security import CurrentUser
@@ -86,7 +87,7 @@ def alerts(t: int, db: Session):
         FROM td_stock k JOIN td_batch b ON b.id=k.batch_id JOIN md_product p ON p.id=k.product_id JOIN md_store s ON s.id=k.store_id
         LEFT JOIN md_unit u ON u.id=p.unit_id
         WHERE k.tenant_id=:t AND k.quantity>0 AND b.expiry_date<=:limit ORDER BY b.expiry_date, p.name""",
-                  t=t, today=date.today(), limit=date.today() + timedelta(days=90))
+                  t=t, today=date.today(), limit=date.today() + timedelta(days=constants.EXPIRY_ALERT_DAYS))
     for x in expiry:
         d = x["days"]
         x["band"] = "Expired" if d < 0 else "Within 30 days" if d <= 30 else "Within 60 days" if d <= 60 else "Within 90 days"

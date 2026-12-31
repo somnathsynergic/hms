@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ...config import constants
 from ...shared.dates import age_text
 from ...shared.db_helpers import _nf, commit, one, rows
 from ...shared.security import CurrentUser
@@ -94,12 +95,12 @@ SEARCH = ("lsm_patient_id", "hospital_uhid", "mobile", "alt_mobile", "id_number"
 
 def search(q: str | None, t: int, db: Session):
     """Every word typed must match one of the fields, so "ram das" finds "Ram Kumar Das"."""
-    words = (q or "").split()[:6]
+    words = (q or "").split()[:constants.PATIENT_SEARCH_WORDS]
     where = "".join(f" AND ({' OR '.join(f'{c} ILIKE :w{n}' for c in SEARCH)})" for n in range(len(words)))
     like = {f"w{n}": "%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" for n, w in enumerate(words)}
     r = rows(db, f"""SELECT id, lsm_patient_id, hospital_uhid, title, first_name, middle_name, last_name, gender,
         date_of_birth, mobile, registration_date, patient_status, incomplete_registration
-        FROM td_patient WHERE tenant_id=:t AND merged_into IS NULL{where} ORDER BY id DESC LIMIT 200""", t=t, **like)
+        FROM td_patient WHERE tenant_id=:t AND merged_into IS NULL{where} ORDER BY id DESC LIMIT {constants.PATIENT_SEARCH_LIMIT}""", t=t, **like)
     for p in r:
         p["age"] = age_text(p["date_of_birth"])
     return r
@@ -131,7 +132,7 @@ def register(b: PatientIn, force: bool, t: int, db: Session, u: CurrentUser):
 
 
 def quick(b: QuickIn, t: int, db: Session, u: CurrentUser):
-    if b.gender not in ("Male", "Female", "Transgender"):
+    if b.gender not in constants.GENDERS:
         raise HTTPException(422, "Invalid gender")
     if b.hospital_uhid and one(db, "SELECT 1 x FROM td_patient WHERE tenant_id=:t AND hospital_uhid=:u", t=t, u=b.hospital_uhid):
         raise HTTPException(409, "Hospital UHID already exists")

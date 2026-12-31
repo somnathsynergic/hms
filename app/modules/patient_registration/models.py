@@ -3,8 +3,7 @@ from datetime import date
 
 from pydantic import field_validator, model_validator, BaseModel, Field
 
-
-MAX_FILE = 3_000_000  # chars of base64 data URL
+from ...config import constants
 
 
 class Emergency(BaseModel):
@@ -33,7 +32,7 @@ class Insurance(BaseModel):
     sum_insured: float | None = None
     valid_from: date | None = None
     valid_till: date | None = None
-    card_upload: str | None = Field(default=None, max_length=MAX_FILE)
+    card_upload: str | None = Field(default=None, max_length=constants.MAX_DATA_URL_CHARS)
 
 
 class History(BaseModel):
@@ -64,7 +63,7 @@ class PatientIn(BaseModel):
     guardian_name: str | None = None
     blood_group: str | None = None
     occupation: str | None = None
-    photo: str | None = Field(default=None, max_length=MAX_FILE)
+    photo: str | None = Field(default=None, max_length=constants.MAX_DATA_URL_CHARS)
     mobile: str
     alt_mobile: str | None = None
     email: str | None = None
@@ -72,12 +71,12 @@ class PatientIn(BaseModel):
     address_line2: str | None = None
     city: str = Field(min_length=1)
     district: str = Field(min_length=1)
-    state: str = "West Bengal"
+    state: str = constants.DEFAULT_STATE
     pin_code: str
-    country: str = "India"
+    country: str = constants.DEFAULT_COUNTRY
     id_type: str | None = None
     id_number: str | None = None
-    id_upload: str | None = Field(default=None, max_length=MAX_FILE)
+    id_upload: str | None = Field(default=None, max_length=constants.MAX_DATA_URL_CHARS)
     emergency_contacts: list[Emergency] = Field(min_length=1)
     insurances: list[Insurance] = []
     known_allergies: str
@@ -91,21 +90,21 @@ class PatientIn(BaseModel):
     @field_validator("title")
     @classmethod
     def _t(cls, v):
-        if v not in ("Mr.", "Mrs.", "Ms.", "Master", "Baby"):
+        if v not in constants.PATIENT_TITLES:
             raise ValueError("Invalid title")
         return v
 
     @field_validator("gender")
     @classmethod
     def _g(cls, v):
-        if v not in ("Male", "Female", "Transgender"):
+        if v not in constants.GENDERS:
             raise ValueError("Invalid gender")
         return v
 
     @field_validator("known_allergies")
     @classmethod
     def _k(cls, v):
-        if v not in ("Yes", "No", "Unknown"):
+        if v not in constants.YES_NO_UNKNOWN:
             raise ValueError("Must be Yes / No / Unknown")
         return v
 

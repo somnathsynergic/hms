@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from ...config import constants
 from ...shared.models import Trimmed
 
 
@@ -27,21 +28,21 @@ class BankingIn(Trimmed):
     account_no: str = Field(min_length=1, max_length=30)
     ifsc_code: str = Field(min_length=1, max_length=11)
     branch_name: str | None = Field(default=None, max_length=100)
-    payment_mode_pref: Literal["NEFT", "RTGS", "IMPS", "UPI", "Cheque"] = "NEFT"
+    payment_mode_pref: Literal[constants.PAYMENT_MODES] = "NEFT"
     is_primary: bool = False
 
 
 class VendorIn(Trimmed):
     name: str = Field(min_length=2, max_length=150)
     vendor_type_id: int
-    status: Literal["Active", "Inactive"] = "Active"
+    status: Literal[constants.ACTIVE_STATUSES] = "Active"
     onboarding_date: date = Field(default_factory=date.today)
     reg_address_line1: str = Field(min_length=1, max_length=255)
     reg_address_line2: str | None = Field(default=None, max_length=255)
     reg_city: str = Field(min_length=1, max_length=100)
     reg_state: str = Field(min_length=1, max_length=100)
     reg_pincode: str = Field(min_length=1, max_length=10)
-    reg_country: str = Field(default="India", min_length=1, max_length=100)
+    reg_country: str = Field(default=constants.DEFAULT_COUNTRY, min_length=1, max_length=100)
     billing_address_line1: str | None = Field(default=None, max_length=255)
     billing_city: str | None = Field(default=None, max_length=100)
     billing_state: str | None = Field(default=None, max_length=100)

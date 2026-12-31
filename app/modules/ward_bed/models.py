@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from ...config import constants
 from ...shared.models import Trimmed
 
 
@@ -17,7 +18,7 @@ class BedCategoryIn(BaseModel):
 class BedStatusIn(BaseModel):
     name: str = Field(min_length=2, max_length=30)
     description: str | None = None
-    color: str = Field(default="slate", pattern=r"^(green|red|amber|blue|slate)$")
+    color: str = Field(default="slate", pattern=f"^({'|'.join(constants.BED_COLOURS)})$")
     is_default: bool = False
     is_active: bool = True
 
@@ -26,7 +27,7 @@ class BedStatusIn(BaseModel):
 class WardIn(BaseModel):
     department_id: int
     name: str = Field(min_length=2, max_length=150)
-    ward_type: Literal["ITU", "General", "Executive"]
+    ward_type: Literal[constants.WARD_TYPES]
     is_active: bool = True
 
 

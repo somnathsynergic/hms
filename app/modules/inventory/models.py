@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from ...config import constants
 from ...shared.models import Trimmed
 
 
@@ -77,7 +78,6 @@ class ProductIn(Trimmed):
 # ---------------- Stock in ----------------
 # An entry is saved as a draft (td_stock_in + td_stock_in_item). Finalizing it creates the batches,
 # writes the transactions and increases the balances; a finalized entry cannot be changed.
-MAX_ITEMS = 500
 
 
 class LineIn(Trimmed):
@@ -99,7 +99,7 @@ class StockIn(Trimmed):
     invoice_no: str | None = Field(default=None, max_length=50)
     vendor_id: int | None = None
     remarks: str | None = None
-    items: list[LineIn] = Field(min_length=1, max_length=MAX_ITEMS)
+    items: list[LineIn] = Field(min_length=1, max_length=constants.MAX_STOCK_IN_ITEMS)
 
 
 class ReasonIn(Trimmed):
@@ -126,7 +126,7 @@ class SaleRateIn(BaseModel):
 # ---------------- Stock points ----------------
 class StoreIn(Trimmed):
     name: str = Field(min_length=2, max_length=100)
-    store_type: Literal["Main store", "Pharmacy", "OT", "Ward"]
+    store_type: Literal[constants.STORE_TYPES]
     ward_id: int | None = None
     is_active: bool = True
 
@@ -183,6 +183,6 @@ class CountLine(Trimmed):
 
 class CountIn(Trimmed):
     store_id: int
-    count_type: Literal["Opening stock", "Physical count", "Adjustment"]
+    count_type: Literal[constants.COUNT_TYPES]
     remarks: str | None = Field(default=None, max_length=1000)
     items: list[CountLine] = Field(min_length=1, max_length=1000)

@@ -1,6 +1,8 @@
 """Ages and times as the screens record them."""
 from datetime import date, datetime, timedelta
 
+from ..config import constants
+
 
 def age_text(dob: date | None):
     if not dob:
@@ -22,6 +24,6 @@ def _minute(v: datetime) -> datetime:
 
 def _not_future(v: datetime, what: str) -> datetime:
     v = _minute(v)
-    if v > datetime.now() + timedelta(minutes=5):
+    if v > datetime.now() + timedelta(minutes=constants.FUTURE_TIME_MINUTES):
         raise ValueError(f"{what} cannot be in the future")
     return v

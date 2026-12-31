@@ -3,18 +3,9 @@ from datetime import date
 
 from fastapi import HTTPException
 
+from ..config import constants
 from .db_helpers import one
 
-
-MAX_LENGTH = 16      # GST limit for invoice numbers; used for every document
-
-
-# document type: (name on screen, start of the default prefix)
-DOC_TYPES = {
-    "STOCK_IN": ("Stock in", "SIN"), "ISSUE": ("Issue", "ISS"), "DAMAGE": ("Damage", "DMG"), "RETURN": ("Return", "RET"),
-    "INVOICE": ("Invoice", "INV"), "CREDIT_NOTE": ("Credit note", "CRN"), "DEBIT_NOTE": ("Debit note", "DBN"),
-    "IP_ADMISSION": ("IP number", "IP"), "REQUISITION": ("Requisition", "REQ"), "COUNT": ("Stock count", "CNT"),
-}
 
 
 def fin_year(d: date) -> str:
@@ -29,14 +20,14 @@ def _series(db, t: int, doc_type: str) -> dict:
     found = one(db, find, t=t, d=doc_type)
     if found:
         return found
-    base = f"{DOC_TYPES[doc_type][1]}{t}"
+    base = f"{constants.DOC_TYPES[doc_type][1]}{t}"
     for prefix in (base, *(f"{base}{c}" for c in "ABCDEFGH")):  # in case another series was renamed to the default
         one(db, """INSERT INTO md_number_series(tenant_id,doc_type,prefix) VALUES (:t,:d,:p)
             ON CONFLICT DO NOTHING RETURNING id""", t=t, d=doc_type, p=prefix[:8])
         found = one(db, find, t=t, d=doc_type)
         if found:
             return found
-    raise HTTPException(409, f"Set a prefix for the {DOC_TYPES[doc_type][0].lower()} number series")
+    raise HTTPException(409, f"Set a prefix for the {constants.DOC_TYPES[doc_type][0].lower()} number series")
 
 
 def _format(prefix: str, year: str, number: int, digits: int) -> str:
@@ -50,6 +41,6 @@ def next_number(db, t: int, doc_type: str, on: date | None = None) -> str:
         ON CONFLICT (series_id,fin_year) DO UPDATE SET last_no=td_number_counter.last_no+1 RETURNING last_no""",
             s=s["id"], y=year)["last_no"]
     number = _format(s["prefix"], year, n, s["digits"])
-    if len(number) > MAX_LENGTH:
-        raise HTTPException(409, f"The {DOC_TYPES[doc_type][0].lower()} number series has run out of digits for this year")
+    if len(number) > constants.MAX_DOCUMENT_NO_LENGTH:
+        raise HTTPException(409, f"The {constants.DOC_TYPES[doc_type][0].lower()} number series has run out of digits for this year")
     return number

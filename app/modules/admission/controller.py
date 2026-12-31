@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ...config import constants
 from ...shared.dates import _minute, _not_future, age_text
 from ...shared.db_helpers import _nf, commit, one, rows
 from ...shared.numbering import next_number
@@ -43,7 +44,7 @@ def options(t: int, db: Session):
     staff = """SELECT e.id, e.full_name, e.staff_code FROM md_employee e JOIN md_staff_category c ON c.id=e.staff_category_id
         WHERE e.tenant_id=:t AND e.status='Active' AND c.name=:c ORDER BY e.full_name"""
     return dict(
-        doctors=rows(db, staff, t=t, c="Doctor"), nurses=rows(db, staff, t=t, c="Nurse"),
+        doctors=rows(db, staff, t=t, c=constants.DOCTOR), nurses=rows(db, staff, t=t, c=constants.NURSE),
         packages=rows(db, """SELECT id, code, name, payer_type, amount, upper_limit, effective_from, effective_to FROM md_package
             WHERE tenant_id=:t AND is_active ORDER BY name""", t=t),
         beds=rows(db, """SELECT b.id, b.bed_no, w.name AS ward_name, w.ward_type FROM md_bed b JOIN md_ward w ON w.id=b.ward_id
@@ -76,7 +77,7 @@ def _values(db, b: AdmissionIn, t: int, old: dict | None) -> dict:
     patient = one(db, "SELECT id FROM td_patient WHERE id=:i AND tenant_id=:t AND merged_into IS NULL", i=b.patient_id, t=t)
     if not patient:
         raise HTTPException(400, "Select a registered patient of this hospital")
-    for key, category in (("doctor_id", "Doctor"), ("nurse_id", "Nurse")):
+    for key, category in (("doctor_id", constants.DOCTOR), ("nurse_id", constants.NURSE)):
         if getattr(b, key) != old.get(key) and not one(db, """SELECT 1 x FROM md_employee e
                 JOIN md_staff_category c ON c.id=e.staff_category_id
                 WHERE e.id=:i AND e.tenant_id=:t AND e.status='Active' AND c.name=:c""", i=getattr(b, key), t=t, c=category):
@@ -156,20 +157,20 @@ def _allot(db, t: int, admission_id: int, bed_id: int, at: datetime, user: str):
     if not bed:
         raise HTTPException(400, "Select an active bed of this hospital")
     _bed_free_from(db, bed_id, at, admission_id)
-    if bed["status"] == "Cleaning":
+    if bed["status"] == constants.BED_CLEANING:
         raise HTTPException(409, "This bed is waiting for cleaning. Mark it ready on the Bed board first")
-    if bed["status"] != "Vacant":
+    if bed["status"] != constants.BED_VACANT:
         raise HTTPException(409, f"This bed is marked {bed['status']}")
     db.execute(text("INSERT INTO td_bed_history(admission_id,bed_id,from_at,created_by) VALUES (:a,:b,:f,:u)"),
                dict(a=admission_id, b=bed_id, f=at, u=user))
-    set_bed_status(db, bed_id, "Occupied", user, at)
+    set_bed_status(db, bed_id, constants.BED_OCCUPIED, user, at)
 
 
 def _current_bed(db, admission_id: int):
     return one(db, "SELECT id, bed_id, from_at FROM td_bed_history WHERE admission_id=:a AND to_at IS NULL", a=admission_id)
 
 
-def _release(db, stay: dict, at: datetime, user: str, to: str = "Cleaning"):
+def _release(db, stay: dict, at: datetime, user: str, to: str = constants.BED_CLEANING):
     """A bed the patient used goes to cleaning; the ward marks it ready."""
     db.execute(text("UPDATE td_bed_history SET to_at=:at WHERE id=:i"), dict(at=at, i=stay["id"]))
     set_bed_status(db, stay["bed_id"], to, user, at)
@@ -223,7 +224,7 @@ def cancel_admission(id: int, b: CancelIn, t: int, db: Session, u: CurrentUser):
         raise HTTPException(409, "Equipment has been allotted on this admission, so it cannot be cancelled. Discharge it instead")
     stay = _current_bed(db, id)
     if stay:  # the patient never had the bed
-        _release(db, stay, stay["from_at"], u.user_id, to="Vacant")
+        _release(db, stay, stay["from_at"], u.user_id, to=constants.BED_VACANT)
     db.execute(text("""UPDATE td_admission SET status='Cancelled', cancel_reason=:r, cancelled_by=:u, cancelled_at=now(),
         updated_by=:u, updated_at=now() WHERE id=:i"""), dict(i=id, r=b.reason, u=u.user_id))
     _log(db, id, "status", "Admitted", "Cancelled", b.reason, u.user_id)

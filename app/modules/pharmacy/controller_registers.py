@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
+from ...config import constants
 from ...shared.db_helpers import rows
 from .queries import PATIENT
 
@@ -12,7 +13,7 @@ SCHEDULE = "p.attributes->>'drug_schedule'"
 
 def controlled(schedule: str, date_from: date | None, date_to: date | None, t: int, db: Session):
     """Every movement of a Schedule H1, X or narcotic medicine: who prescribed, who received, and the balance held."""
-    d1, d2 = date_from or date.today() - timedelta(days=30), date_to or date.today()
+    d1, d2 = date_from or date.today() - timedelta(days=constants.REGISTER_DAYS), date_to or date.today()
     return rows(db, f"""SELECT * FROM (
         SELECT x.id, x.created_at, x.created_by, x.txn_type, x.delta, p.name AS product_name, u.name AS unit_name, b.batch_no,
           COALESCE(i.issue_no, rt.return_no, si.entry_no, d.damage_no, rq.req_no, c.count_no) AS document,
