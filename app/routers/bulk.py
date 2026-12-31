@@ -17,10 +17,11 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..routers import hrms, inventory, masters, products, rates, stock
+from ..modules.vendor import controller as vendor, models as vendor_models
 from ..shared.database import get_hms, hms_engine
 from ..shared.db_helpers import one, rows
 from ..shared.security import CurrentUser, current_user
+from . import hrms, masters, products, rates, stock
 
 
 router = APIRouter(prefix="/bulk", tags=["bulk upload"])
@@ -121,8 +122,8 @@ MASTERS = {
         Col("designation", "Designation name or code, within the staff category", True, key="designation_id", ref="md_designation", scope=("staff_category_id", "staff_category_id")),
         Col("mobile", "10 digits"), Col("registration_no"), Col("status", choices=("Active", "Inactive"))], tenant=True,
         dup="SELECT 1 x FROM md_employee WHERE tenant_id=:t AND lower(full_name)=lower(:full_name) AND designation_id=:designation_id"),
-    "manufacturers": Master("Manufacturer", inventory.ManufacturerIn, plain(inventory.add_manufacturer), [NAME, active()]),
-    "vendors": Master("Vendor", inventory.VendorIn, plain(inventory.add_vendor), [
+    "manufacturers": Master("Manufacturer", vendor_models.ManufacturerIn, plain(vendor.add_manufacturer), [NAME, active()]),
+    "vendors": Master("Vendor", vendor_models.VendorIn, plain(vendor.add_vendor), [
         NAME, Col("vendor_type", "Vendor type name", True, key="vendor_type_id", ref="md_vendor_type"),
         Col("status", choices=("Active", "Inactive")), Col("onboarding_date", "YYYY-MM-DD; today if left empty", kind="date"),
         Col("reg_address_line1", req=True), Col("reg_address_line2"), Col("reg_city", req=True), Col("reg_state", req=True),
