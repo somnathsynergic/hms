@@ -1,35 +1,16 @@
 """Damage (takes stock out) and patient returns against an issue (puts stock back). Per tenant."""
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.db_helpers import _nf, commit, one, rows
-from ..shared.models import Trimmed
-from ..shared.numbering import next_number
-from ..shared.security import CurrentUser, current_user, tenant_id
-from ..shared.stock import move, use_store
-from .issues import IssueLine, PATIENT
-
-
-router = APIRouter(tags=["damage and returns"])
-
-
-Reason = Literal["Expired", "Broken or physically damaged", "Leakage or spillage", "Contaminated or sterility lost",
-                 "Storage or cold-chain failure", "Recalled by manufacturer", "Lost or missing", "Others"]
-
-
-# ---------------- Damage ----------------
-class DamageIn(Trimmed):
-    reason: Reason
-    remarks: str | None = Field(default=None, max_length=2000)
-    items: list[IssueLine] = Field(min_length=1, max_length=200)
-    store_id: int | None = None
-    note: str | None = Field(default=None, max_length=2000)
-    photo: str | None = Field(default=None, max_length=3_000_000, pattern=r"^data:(image/|application/pdf)")
+from ...shared.db_helpers import _nf, commit, one, rows
+from ...shared.numbering import next_number
+from ...shared.security import CurrentUser
+from ...shared.stock import move, use_store
+from .models import DamageIn, ReturnIn
+from .queries import PATIENT
 
 
 DAMAGE_COLS = """d.id, d.damage_no, d.damage_date, d.reason, d.remarks, d.note, d.status, d.created_by, d.approved_by, d.approved_at,
@@ -37,14 +18,12 @@ DAMAGE_COLS = """d.id, d.damage_no, d.damage_date, d.reason, d.remarks, d.note, 
     (SELECT sum(x.quantity*x.unit_cost) FROM td_damage_item x WHERE x.damage_id=d.id) AS stock_value"""
 
 
-@router.get("/damages")
-def list_damages(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_damages(t: int, db: Session):
     return rows(db, f"""SELECT {DAMAGE_COLS}, (SELECT count(*) FROM td_damage_item x WHERE x.damage_id=d.id) AS items_count
         FROM td_damage d WHERE d.tenant_id=:t ORDER BY d.id DESC""", t=t)
 
 
-@router.get("/damages/{id}")
-def get_damage(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get_damage(id: int, t: int, db: Session):
     head = one(db, f"SELECT {DAMAGE_COLS}, d.photo FROM td_damage d WHERE d.id=:i AND d.tenant_id=:t", i=id, t=t) or _nf()
     head["items"] = rows(db, """SELECT x.*, p.name AS product_name, u.name AS unit_name, b.batch_no, b.expiry_date
         FROM td_damage_item x JOIN md_product p ON p.id=x.product_id LEFT JOIN md_unit u ON u.id=p.unit_id
@@ -52,9 +31,7 @@ def get_damage(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_h
     return head
 
 
-@router.post("/damages", status_code=201)
-def add_damage(b: DamageIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-               u: CurrentUser = Depends(current_user)):
+def add_damage(b: DamageIn, t: int, db: Session, u: CurrentUser):
     """Record the damage. Stock leaves only when the entry is approved."""
     if b.reason == "Others" and not b.remarks:
         raise HTTPException(400, "Enter remarks to explain the reason")
@@ -77,9 +54,7 @@ def _damage_item(db, damage_id: int, product_id: int, batch_id: int | None, quan
         VALUES (:d,:p,:b,:q,(SELECT purchase_rate FROM td_batch WHERE id=:b))"""), dict(d=damage_id, p=product_id, b=batch_id, q=quantity))
 
 
-@router.post("/damages/{id}/{action}")
-def decide_damage(id: int, action: Literal["approve", "reject"], t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                  u: CurrentUser = Depends(current_user)):
+def decide_damage(id: int, action: Literal["approve", "reject"], t: int, db: Session, u: CurrentUser):
     head = one(db, "SELECT * FROM td_damage WHERE id=:i AND tenant_id=:t FOR UPDATE", i=id, t=t) or _nf()
     if head["status"] != "Pending":
         raise HTTPException(409, f"This entry is already {head['status'].lower()}")
@@ -94,25 +69,10 @@ def decide_damage(id: int, action: Literal["approve", "reject"], t: int = Depend
     return get_damage(id, t, db)
 
 
-# ---------------- Return ----------------
-class ReturnLine(Trimmed):
-    issue_item_id: int
-    quantity: float = Field(gt=0, le=1_000_000, multiple_of=0.001)
-    condition: Literal["Resaleable", "Damaged", "Opened or unsealed"] = "Resaleable"
-    reason: str | None = Field(default=None, max_length=300)
-
-
-class ReturnIn(Trimmed):
-    issue_id: int
-    remarks: str | None = Field(default=None, max_length=2000)
-    items: list[ReturnLine] = Field(min_length=1, max_length=200)
-
-
 RETURNED = "COALESCE((SELECT sum(r.quantity) FROM td_return_item r WHERE r.issue_item_id=x.id), 0)"
 
 
-@router.get("/return-bills")
-def return_bills(patient_id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def return_bills(patient_id: int, t: int, db: Session):
     """The patient's issues that still have something left to return."""
     return rows(db, f"""SELECT i.id, i.issue_no, i.issue_date,
           (SELECT count(*) FROM td_issue_item x WHERE x.issue_id=i.id) AS items_count
@@ -121,8 +81,7 @@ def return_bills(patient_id: int, t: int = Depends(tenant_id), db: Session = Dep
         ORDER BY i.id DESC""", t=t, p=patient_id)
 
 
-@router.get("/return-bills/{issue_id}")
-def return_bill(issue_id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def return_bill(issue_id: int, t: int, db: Session):
     head = one(db, "SELECT * FROM td_issue WHERE id=:i AND tenant_id=:t", i=issue_id, t=t) or _nf()
     head["items"] = rows(db, f"""SELECT x.id AS issue_item_id, p.name AS product_name, u.name AS unit_name, b.batch_no, b.expiry_date,
           x.quantity AS issued, {RETURNED} AS returned, x.quantity - {RETURNED} AS returnable
@@ -131,16 +90,14 @@ def return_bill(issue_id: int, t: int = Depends(tenant_id), db: Session = Depend
     return head
 
 
-@router.get("/returns")
-def list_returns(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_returns(t: int, db: Session):
     return rows(db, f"""SELECT rt.*, i.issue_no, {PATIENT},
           (SELECT count(*) FROM td_return_item x WHERE x.return_id=rt.id) AS items_count
         FROM td_return rt JOIN td_issue i ON i.id=rt.issue_id JOIN td_patient pt ON pt.id=i.patient_id
         WHERE rt.tenant_id=:t ORDER BY rt.id DESC""", t=t)
 
 
-@router.get("/returns/{id}")
-def get_return(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get_return(id: int, t: int, db: Session):
     head = one(db, f"""SELECT rt.*, i.issue_no, {PATIENT} FROM td_return rt JOIN td_issue i ON i.id=rt.issue_id
         JOIN td_patient pt ON pt.id=i.patient_id WHERE rt.id=:i AND rt.tenant_id=:t""", i=id, t=t) or _nf()
     head["items"] = rows(db, """SELECT r.id, r.quantity, r.condition, r.reason, p.name AS product_name, u.name AS unit_name, b.batch_no, b.expiry_date
@@ -149,9 +106,7 @@ def get_return(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_h
     return head
 
 
-@router.post("/returns", status_code=201)
-def add_return(b: ReturnIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-               u: CurrentUser = Depends(current_user)):
+def add_return(b: ReturnIn, t: int, db: Session, u: CurrentUser):
     """Resaleable items go back to the stock point they came from; the others are written off."""
     # the lock stops two users returning the same items at the same time
     issue = one(db, "SELECT store_id FROM td_issue WHERE id=:i AND tenant_id=:t FOR UPDATE", i=b.issue_id, t=t) or _nf()

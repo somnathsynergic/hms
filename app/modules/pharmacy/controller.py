@@ -1,22 +1,17 @@
 """Issue items to a patient: this is what takes stock out. Everything here is per tenant."""
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.db_helpers import _nf, commit, one, rows
-from ..shared.models import Trimmed
-from ..shared.numbering import next_number
-from ..shared.pricing import price_line
-from ..shared.security import CurrentUser, current_user, tenant_id
-from ..shared.stock import move, use_store
-
-
-router = APIRouter(tags=["issue"])
-PATIENT = "concat_ws(' ', pt.title, pt.first_name, pt.middle_name, pt.last_name) AS patient_name, pt.lsm_patient_id, pt.hospital_uhid, pt.mobile"
+from ...shared.db_helpers import _nf, commit, one, rows
+from ...shared.numbering import next_number
+from ...shared.pricing import price_line
+from ...shared.security import CurrentUser
+from ...shared.stock import move, use_store
+from .models import IssueIn
+from .queries import PATIENT
 
 
 def _rate(db, t: int, product_id: int, batch_id: int | None, today: date) -> dict:
@@ -27,8 +22,7 @@ def _rate(db, t: int, product_id: int, batch_id: int | None, today: date) -> dic
         dict(sale_rate=None, discount_percent=None, gst_inclusive=None)
 
 
-@router.get("/issue-products")
-def issue_products(include_expired: bool = False, store_id: int | None = None, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def issue_products(include_expired: bool, store_id: int | None, t: int, db: Session):
     """Medicines and instruments together, each with its batches in stock. Expired ones are left out unless asked for (damage)."""
     today = date.today()
     store = use_store(db, t, store_id)
@@ -55,25 +49,7 @@ def issue_products(include_expired: bool = False, store_id: int | None = None, t
     return products
 
 
-class IssueLine(Trimmed):
-    product_id: int
-    batch_id: int | None = None      # none for stock received without a batch
-    quantity: float = Field(gt=0, le=1_000_000, multiple_of=0.001)
-    serial_no: str | None = Field(default=None, max_length=80)
-    batch_reason: str | None = Field(default=None, max_length=300)   # why not the batch that expires first
-
-
-class IssueIn(Trimmed):
-    patient_id: int
-    store_id: int | None = None          # where the items come from; main store when empty
-    prescriber_id: int | None = None     # needed for Schedule H1, X and narcotic medicines
-    surgeon_id: int | None = None        # needed for implants
-    remarks: str | None = None
-    items: list[IssueLine] = Field(min_length=1, max_length=200)
-
-
-@router.get("/issues")
-def list_issues(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_issues(t: int, db: Session):
     return rows(db, f"""SELECT i.*, {PATIENT},
           (SELECT a.ip_number FROM td_admission a WHERE a.id=i.admission_id) AS ip_number,
           (SELECT name FROM md_store WHERE id=i.store_id) AS store_name,
@@ -82,8 +58,7 @@ def list_issues(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
         FROM td_issue i JOIN td_patient pt ON pt.id=i.patient_id WHERE i.tenant_id=:t ORDER BY i.id DESC""", t=t)
 
 
-@router.get("/issues/{id}")
-def get_issue(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get_issue(id: int, t: int, db: Session):
     head = one(db, f"""SELECT i.*, {PATIENT}, (SELECT a.ip_number FROM td_admission a WHERE a.id=i.admission_id) AS ip_number FROM td_issue i JOIN td_patient pt ON pt.id=i.patient_id
         WHERE i.id=:i AND i.tenant_id=:t""", i=id, t=t) or _nf()
     head["items"] = rows(db, """SELECT x.*, p.name AS product_name, u.name AS unit_name, b.batch_no, b.expiry_date
@@ -92,9 +67,7 @@ def get_issue(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hm
     return head
 
 
-@router.post("/issues", status_code=201)
-def add_issue(b: IssueIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-              u: CurrentUser = Depends(current_user)):
+def add_issue(b: IssueIn, t: int, db: Session, u: CurrentUser):
     """Record the issue and reduce stock in one database transaction: all items or none."""
     patient = one(db, "SELECT incomplete_registration FROM td_patient WHERE id=:i AND tenant_id=:t AND merged_into IS NULL", i=b.patient_id, t=t)
     if not patient:

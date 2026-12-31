@@ -1,22 +1,16 @@
 """Controlled drug registers (PHA-5), implant tracking (PHA-6) and the patient consumption statement (PHA-7)."""
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.db_helpers import rows
-from ..shared.security import tenant_id
-from .issues import PATIENT
+from ...shared.db_helpers import rows
+from .queries import PATIENT
 
 
-router = APIRouter(tags=["registers"])
 SCHEDULE = "p.attributes->>'drug_schedule'"
 
 
-@router.get("/registers/controlled")
-def controlled(schedule: str = "H1", date_from: date | None = None, date_to: date | None = None,
-               t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def controlled(schedule: str, date_from: date | None, date_to: date | None, t: int, db: Session):
     """Every movement of a Schedule H1, X or narcotic medicine: who prescribed, who received, and the balance held."""
     d1, d2 = date_from or date.today() - timedelta(days=30), date_to or date.today()
     return rows(db, f"""SELECT * FROM (
@@ -37,8 +31,7 @@ def controlled(schedule: str = "H1", date_from: date | None = None, date_to: dat
                 t=t, s=schedule, d1=d1, d2=d2 + timedelta(days=1))
 
 
-@router.get("/registers/implants")
-def implants(q: str = "", t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def implants(q: str, t: int, db: Session):
     """Where each implant went, by serial or batch, for a recall."""
     return rows(db, f"""SELECT x.id, i.issue_date, i.issue_no, p.name AS product_name, x.serial_no, b.batch_no, {PATIENT},
           a.ip_number, e.full_name AS surgeon,
