@@ -3,7 +3,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from fastapi.middleware.cors import CORSMiddleware
 
-from .config import settings
+from .config.settings import settings
 from .routers import auth, hrms, inventory, masters, patients, products, stock, bulk, issues, damage_returns, rates, numbering, admissions, bedboard, summaries, stockflow, registers, equipment
 
 app = FastAPI(title="HMS API")

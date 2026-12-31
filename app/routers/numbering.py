@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 from sqlalchemy.orm import Session
 
-from ..db import get_hms
+from ..shared.database import get_hms
 from ..security import CurrentUser, current_user, tenant_id
 from .inventory import Trimmed
 from .masters import _nf, commit, one, rows

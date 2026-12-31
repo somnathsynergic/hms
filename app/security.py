@@ -8,8 +8,8 @@ from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from .config import settings
-from .db import get_auth_db, get_hms
+from .config.settings import settings
+from .shared.database import get_auth_db, get_hms
 
 COOKIE = "hms_session"
 SAFE = {"GET", "HEAD", "OPTIONS"}

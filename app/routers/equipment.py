@@ -8,7 +8,7 @@ from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..db import get_hms
+from ..shared.database import get_hms
 from ..security import CurrentUser, current_user, tenant_id
 from .admissions import _minute, _not_future, _open
 from .inventory import Trimmed

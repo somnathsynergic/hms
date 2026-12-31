@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..db import get_hms
+from ..shared.database import get_hms
 from ..pricing import price_line
 from ..security import CurrentUser, current_user, tenant_id
 from ..stockops import move, use_store

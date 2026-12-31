@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from ..db import get_hms
+from ..shared.database import get_hms
 from ..security import tenant_id
 from .admissions import _get
 from .issues import PATIENT

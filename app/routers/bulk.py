@@ -18,7 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..db import get_hms, hms_engine
+from ..shared.database import get_hms, hms_engine
 from ..security import CurrentUser, current_user
 from . import hrms, inventory, masters, products, rates, stock
 from .masters import one, rows

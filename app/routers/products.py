@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..db import get_hms
+from ..shared.database import get_hms
 from ..security import CurrentUser, current_user
 from .inventory import Trimmed
 from .masters import _nf, commit, gen, one, rows

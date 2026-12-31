@@ -9,7 +9,7 @@ import subprocess
 
 from sqlalchemy import text
 
-from app.db import hms_engine, lsm_engine
+from app.shared.database import hms_engine, require_lsm_engine
 
 TABLES = ["md_roles", "md_menus", "md_role_permissions", "td_user", "td_user_roles", "td_user_session", "td_user_login_history",
           "md_hrms_department", "md_hrms_designation", "md_hrms_employee"]
@@ -37,6 +37,7 @@ def into_usr(dump: bytes) -> bytes:
 
 
 def main():
+    lsm_engine = require_lsm_engine()
     with hms_engine.connect() as c:
         new = [t for t in TABLES if not c.execute(text("SELECT to_regclass(:n)"), dict(n=f"usr.{t}")).scalar()]
     if not new:

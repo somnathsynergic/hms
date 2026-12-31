@@ -5,8 +5,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .. import security as sec
-from ..config import settings
-from ..db import get_auth_db
+from ..config.settings import settings
+from ..shared.database import get_auth_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

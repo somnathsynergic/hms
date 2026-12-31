@@ -7,7 +7,7 @@ from pathlib import Path
 
 from sqlalchemy import text
 
-from app.db import lsm_engine, hms_engine
+from app.shared.database import hms_engine, require_lsm_engine
 
 MARK = "-- Vendor & manufacturer masters"
 
@@ -23,6 +23,7 @@ def insert(dst, table, row):
 
 
 def main():
+    lsm_engine = require_lsm_engine()
     schema = Path("schema.sql").read_text(encoding="utf-8")
     ddl = schema[schema.index(MARK):]
     with lsm_engine.connect() as src, hms_engine.begin() as dst:
