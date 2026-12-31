@@ -12,7 +12,8 @@ from .modules.ward_bed import main as ward_bed
 from .modules.patient_registration import main as patient_registration
 from .modules.vendor import main as vendor
 from .modules.admission import main as admission
-from .routers import products, stock, bulk, issues, damage_returns, stockflow, registers, equipment
+from .modules.equipment import main as equipment
+from .routers import products, stock, bulk, issues, damage_returns, stockflow, registers
 
 app = FastAPI(title="HMS API")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","), allow_credentials=True,
