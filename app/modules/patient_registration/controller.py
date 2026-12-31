@@ -2,185 +2,14 @@ import json
 import re
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import field_validator, model_validator, BaseModel, Field
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.dates import age_text
-from ..shared.db_helpers import _nf, commit, one, rows
-from ..shared.security import CurrentUser, current_user, tenant_id
-
-
-router = APIRouter(prefix="/patients", tags=["patients"])
-MAX_FILE = 3_000_000  # chars of base64 data URL
-
-
-class Emergency(BaseModel):
-    name: str = Field(min_length=1)
-    relationship: str = Field(min_length=1)
-    mobile: str
-    address: str | None = None
-    is_primary: bool = False
-
-    @field_validator("mobile")
-    @classmethod
-    def m(cls, v):
-        if not re.fullmatch(r"\d{10}", v):
-            raise ValueError("Mobile must be 10 digits")
-        return v
-
-
-class Insurance(BaseModel):
-    coverage_type: str          # payment category name (Payment Category master)
-    scheme_id: int              # Scheme master
-    tpa: str | None = None
-    card_no: str = Field(min_length=1)
-    member_id: str | None = None
-    policy_holder: str | None = None
-    holder_relationship: str | None = None
-    sum_insured: float | None = None
-    valid_from: date | None = None
-    valid_till: date | None = None
-    card_upload: str | None = Field(default=None, max_length=MAX_FILE)
-
-
-class History(BaseModel):
-    condition: str = Field(min_length=1)
-    since_year: int | None = Field(default=None, ge=1900, le=2100)
-    remarks: str | None = None
-
-
-class Allergy(BaseModel):
-    allergen: str = Field(min_length=1)
-    reaction: str | None = None
-
-
-class PatientIn(BaseModel):
-    hospital_uhid: str = Field(min_length=1, max_length=50)
-    registration_date: date = Field(default_factory=date.today)
-    abha_no: str | None = None
-    title: str
-    first_name: str = Field(min_length=1)
-    middle_name: str | None = None
-    last_name: str | None = None
-    gender: str
-    date_of_birth: date | None = None
-    age_years: int | None = Field(default=None, ge=0, le=130)
-    age_months: int | None = Field(default=None, ge=0, le=11)
-    age_days: int | None = Field(default=None, ge=0, le=30)
-    marital_status: str | None = None
-    guardian_name: str | None = None
-    blood_group: str | None = None
-    occupation: str | None = None
-    photo: str | None = Field(default=None, max_length=MAX_FILE)
-    mobile: str
-    alt_mobile: str | None = None
-    email: str | None = None
-    address_line1: str = Field(min_length=1)
-    address_line2: str | None = None
-    city: str = Field(min_length=1)
-    district: str = Field(min_length=1)
-    state: str = "West Bengal"
-    pin_code: str
-    country: str = "India"
-    id_type: str | None = None
-    id_number: str | None = None
-    id_upload: str | None = Field(default=None, max_length=MAX_FILE)
-    emergency_contacts: list[Emergency] = Field(min_length=1)
-    insurances: list[Insurance] = []
-    known_allergies: str
-    allergy_details: list[Allergy] = []
-    medical_history: list[History] = []
-    current_medications: str | None = None
-    smoking_alcohol: str | None = None
-    referred_by_doctor: str | None = None
-    referring_hospital: str | None = None
-
-    @field_validator("title")
-    @classmethod
-    def _t(cls, v):
-        if v not in ("Mr.", "Mrs.", "Ms.", "Master", "Baby"):
-            raise ValueError("Invalid title")
-        return v
-
-    @field_validator("gender")
-    @classmethod
-    def _g(cls, v):
-        if v not in ("Male", "Female", "Transgender"):
-            raise ValueError("Invalid gender")
-        return v
-
-    @field_validator("known_allergies")
-    @classmethod
-    def _k(cls, v):
-        if v not in ("Yes", "No", "Unknown"):
-            raise ValueError("Must be Yes / No / Unknown")
-        return v
-
-    @field_validator("mobile")
-    @classmethod
-    def _m(cls, v):
-        if not re.fullmatch(r"\d{10}", v):
-            raise ValueError("Mobile must be 10 digits")
-        return v
-
-    @field_validator("alt_mobile")
-    @classmethod
-    def _am(cls, v):
-        if v and not re.fullmatch(r"\d{10}", v):
-            raise ValueError("Alternate mobile must be 10 digits")
-        return v or None
-
-    @field_validator("pin_code")
-    @classmethod
-    def _p(cls, v):
-        if not re.fullmatch(r"\d{6}", v):
-            raise ValueError("PIN code must be 6 digits")
-        return v
-
-    @field_validator("abha_no")
-    @classmethod
-    def _a(cls, v):
-        if v:
-            v = re.sub(r"[\s-]", "", v)
-            if not re.fullmatch(r"\d{14}", v):
-                raise ValueError("ABHA number must be 14 digits")
-        return v or None
-
-    @model_validator(mode="after")
-    def _cross(self):
-        if not self.date_of_birth and self.age_years is None and self.age_months is None and self.age_days is None:
-            raise ValueError("Either Date of Birth or Age is mandatory")
-        if self.date_of_birth and self.date_of_birth > date.today():
-            raise ValueError("Date of birth cannot be in the future")
-        if self.known_allergies == "Yes" and not self.allergy_details:
-            raise ValueError("Allergy details are required when Known Allergies is Yes")
-        if self.id_type and not self.id_number:
-            raise ValueError("ID Number is required when an ID Type is chosen")
-        return self
-
-
-class QuickIn(BaseModel):
-    """Emergency registration: name (or "Unknown"), gender and approximate age are enough."""
-    hospital_uhid: str | None = Field(default=None, max_length=50)
-    first_name: str | None = Field(default=None, max_length=80)
-    gender: str
-    age_years: int = Field(ge=0, le=130)
-    mobile: str | None = None
-
-    @field_validator("hospital_uhid", "first_name", "mobile")
-    @classmethod
-    def _blank(cls, v):
-        return (v or "").strip() or None
-
-    @field_validator("mobile")
-    @classmethod
-    def _m(cls, v):
-        if v and not re.fullmatch(r"\d{10}", v):
-            raise ValueError("Mobile must be 10 digits")
-        return v
+from ...shared.dates import age_text
+from ...shared.db_helpers import _nf, commit, one, rows
+from ...shared.security import CurrentUser
+from .models import MergeIn, PatientIn, QuickIn
 
 
 def approx_dob(y, m, d) -> date:
@@ -263,8 +92,7 @@ SEARCH = ("lsm_patient_id", "hospital_uhid", "mobile", "alt_mobile", "id_number"
           "concat_ws(' ', first_name, middle_name, last_name)")
 
 
-@router.get("")
-def search(q: str | None = None, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def search(q: str | None, t: int, db: Session):
     """Every word typed must match one of the fields, so "ram das" finds "Ram Kumar Das"."""
     words = (q or "").split()[:6]
     where = "".join(f" AND ({' OR '.join(f'{c} ILIKE :w{n}' for c in SEARCH)})" for n in range(len(words)))
@@ -277,20 +105,16 @@ def search(q: str | None = None, t: int = Depends(tenant_id), db: Session = Depe
     return r
 
 
-@router.get("/{id}")
-def get(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get(id: int, t: int, db: Session):
     return full(db, id, t)
 
 
-@router.get("/{id}/audit")
-def audit(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def audit(id: int, t: int, db: Session):
     full(db, id, t)
     return rows(db, "SELECT * FROM td_patient_audit WHERE patient_id=:i ORDER BY id DESC", i=id)
 
 
-@router.post("", status_code=201)
-def register(b: PatientIn, force: bool = False, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-             u: CurrentUser = Depends(current_user)):
+def register(b: PatientIn, force: bool, t: int, db: Session, u: CurrentUser):
     d = scalar_params(b)
     if one(db, "SELECT 1 x FROM td_patient WHERE tenant_id=:t AND hospital_uhid=:u", t=t, u=d["hospital_uhid"]):
         raise HTTPException(409, "Hospital UHID already exists")
@@ -306,9 +130,7 @@ def register(b: PatientIn, force: bool = False, t: int = Depends(tenant_id), db:
     return full(db, pid, t)
 
 
-@router.post("/quick", status_code=201)
-def quick(b: QuickIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-          u: CurrentUser = Depends(current_user)):
+def quick(b: QuickIn, t: int, db: Session, u: CurrentUser):
     if b.gender not in ("Male", "Female", "Transgender"):
         raise HTTPException(422, "Invalid gender")
     if b.hospital_uhid and one(db, "SELECT 1 x FROM td_patient WHERE tenant_id=:t AND hospital_uhid=:u", t=t, u=b.hospital_uhid):
@@ -322,9 +144,7 @@ def quick(b: QuickIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms
     return full(db, pid, t)
 
 
-@router.put("/{id}")
-def update(id: int, b: PatientIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-           u: CurrentUser = Depends(current_user)):
+def update(id: int, b: PatientIn, t: int, db: Session, u: CurrentUser):
     old = one(db, "SELECT * FROM td_patient WHERE id=:i AND tenant_id=:t", i=id, t=t) or _nf()
     d = scalar_params(b)
     if one(db, "SELECT 1 x FROM td_patient WHERE tenant_id=:t AND hospital_uhid=:u AND id<>:i", t=t, u=d["hospital_uhid"], i=id):
@@ -349,13 +169,7 @@ def update(id: int, b: PatientIn, t: int = Depends(tenant_id), db: Session = Dep
     return full(db, id, t)
 
 
-class MergeIn(BaseModel):
-    duplicate_id: int
-
-
-@router.post("/{id}/merge")
-def merge(id: int, m: MergeIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-          u: CurrentUser = Depends(current_user)):
+def merge(id: int, m: MergeIn, t: int, db: Session, u: CurrentUser):
     """Merge duplicate (m.duplicate_id) INTO surviving patient (id). Admissions move to the surviving record."""
     if id == m.duplicate_id:
         raise HTTPException(400, "Cannot merge a patient into itself")
