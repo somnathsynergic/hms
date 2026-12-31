@@ -8,7 +8,7 @@ import io
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, File, HTTPException, Header, Response, UploadFile
+from fastapi import HTTPException, Response, UploadFile
 from openpyxl import load_workbook, Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -17,18 +17,17 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..modules.hospital_setup import controller as hospital_setup, models as hospital_setup_models
-from ..modules.staff import controller as staff, models as staff_models
-from ..modules.tariff import controller as tariff, controller_rates as tariff_rates, models as tariff_models
-from ..modules.vendor import controller as vendor, models as vendor_models
-from ..modules.ward_bed import controller as ward_bed, models as ward_bed_models
-from ..shared.database import get_hms, hms_engine
-from ..shared.db_helpers import one, rows
-from ..shared.security import CurrentUser, current_user
-from . import products, stock
+from ...routers import products, stock
+from ...shared.database import hms_engine
+from ...shared.db_helpers import one, rows
+from ...shared.security import CurrentUser
+from ..hospital_setup import controller as hospital_setup, models as hospital_setup_models
+from ..staff import controller as staff, models as staff_models
+from ..tariff import controller as tariff, controller_rates as tariff_rates, models as tariff_models
+from ..vendor import controller as vendor, models as vendor_models
+from ..ward_bed import controller as ward_bed, models as ward_bed_models
 
 
-router = APIRouter(prefix="/bulk", tags=["bulk upload"])
 MAX_BYTES, MAX_ROWS = 5_000_000, 2000
 
 
@@ -243,8 +242,7 @@ STOCK_COLS = [Col("product_code", "Code from the Products sheet", True),
               Col("quantity", "In the product's unit", True, kind="number")]
 
 
-@router.get("/stock-in/template")
-def stock_template(db: Session = Depends(get_hms), _: CurrentUser = Depends(current_user)):
+def stock_template(db: Session, _: CurrentUser = None):
     wb = Workbook()
     data, info, items = wb.active, wb.create_sheet("Instructions"), wb.create_sheet("Products")
     data.title = "Data"
@@ -309,9 +307,7 @@ def _stock_line(db, record, today):
     return line
 
 
-@router.post("/stock-in")
-def stock_upload(file: UploadFile = File(...), x_tenant_id: int | None = Header(default=None),
-                 db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def stock_upload(file: UploadFile, x_tenant_id: int | None, db: Session, u: CurrentUser):
     tenant = _tenant(db, Master("Stock In", stock.StockIn, None, [], tenant=True), x_tenant_id)
     records = _records(file, STOCK_COLS, stock.MAX_ITEMS)
     today, lines, errors = date.today(), [], []
@@ -347,9 +343,7 @@ def _put(ws, row, column, value):
     return cell
 
 
-@router.get("/{key}/template")
-def template(key: str, x_tenant_id: int | None = Header(default=None), db: Session = Depends(get_hms),
-             _: CurrentUser = Depends(current_user)):
+def template(key: str, x_tenant_id: int | None, db: Session, _: CurrentUser = None):
     m = _master(key)
     tenant = _tenant(db, m, x_tenant_id)
     wb = Workbook()
@@ -489,9 +483,7 @@ def _message(e):
     return "This row has a value the database does not accept (check lengths and number sizes)"
 
 
-@router.post("/{key}")
-def upload(key: str, file: UploadFile = File(...), x_tenant_id: int | None = Header(default=None),
-           db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def upload(key: str, file: UploadFile, x_tenant_id: int | None, db: Session, u: CurrentUser):
     # current_user has already checked the CSRF token for this POST
     m = _master(key)
     tenant = _tenant(db, m, x_tenant_id)
