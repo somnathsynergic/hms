@@ -1,3 +1,4 @@
+"""Payment category and scheme masters (shared by all tenants)."""
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 

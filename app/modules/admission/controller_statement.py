@@ -1,3 +1,4 @@
+"""Patient consumption statement (PHA-7)."""
 from sqlalchemy.orm import Session
 
 from ...shared.db_helpers import one, rows

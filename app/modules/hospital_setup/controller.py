@@ -1,3 +1,4 @@
+"""Hospitals (tenants) and their departments."""
 from sqlalchemy.orm import Session
 
 from ...shared.db_helpers import _nf, commit, gen, one, rows

@@ -1,3 +1,4 @@
+"""Staff category, designation and employee masters."""
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 

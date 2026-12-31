@@ -1,3 +1,4 @@
+"""Login, logout and the logged-in user's profile."""
 import bcrypt
 from fastapi import HTTPException, Request, Response
 from sqlalchemy import text

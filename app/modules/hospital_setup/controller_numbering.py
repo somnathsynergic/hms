@@ -1,3 +1,4 @@
+"""Number series screens. Taking the next number is in shared/numbering.py."""
 from datetime import date
 
 from fastapi import HTTPException

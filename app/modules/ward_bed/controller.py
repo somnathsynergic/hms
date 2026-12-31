@@ -1,3 +1,4 @@
+"""Bed category, bed status, ward and bed masters."""
 from datetime import datetime
 
 from fastapi import HTTPException

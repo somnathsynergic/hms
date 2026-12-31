@@ -1,4 +1,4 @@
-"""Controlled drug registers (PHA-5), implant tracking (PHA-6) and the patient consumption statement (PHA-7)."""
+"""Controlled drug registers (PHA-5) and implant tracking (PHA-6)."""
 from datetime import date, timedelta
 
 from sqlalchemy.orm import Session

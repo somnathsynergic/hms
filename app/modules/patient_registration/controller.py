@@ -1,3 +1,4 @@
+"""Patient registration, search and merge."""
 import json
 import re
 from datetime import date, timedelta
