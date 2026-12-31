@@ -1,28 +1,18 @@
 import bcrypt
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel
+from fastapi import HTTPException, Request, Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..config.settings import settings
-from ..shared import security as sec
-from ..shared.database import get_auth_db
-
-
-router = APIRouter(prefix="/auth", tags=["auth"])
-
-
-class LoginIn(BaseModel):
-    user_id: str
-    password: str
+from ...config.settings import settings
+from ...shared import security as sec
+from .models import LoginIn
 
 
 def _ip(r: Request):
     return r.client.host if r.client else None
 
 
-@router.post("/login")
-def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_auth_db)):
+def login(body: LoginIn, request: Request, response: Response, db: Session):
     uid = body.user_id.strip()
     ua = request.headers.get("user-agent")
     u = db.execute(text("SELECT user_id, password, user_status, is_approved, permission_version, department_scope "
@@ -46,13 +36,11 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     return {"user_id": u.user_id, "csrf_token": csrf}
 
 
-@router.get("/me")
-def me(user: sec.CurrentUser = Depends(sec.current_user)):
+def me(user: sec.CurrentUser):
     return {"user_id": user.user_id, "roles": user.roles, "csrf_token": user.csrf}
 
 
-@router.get("/profile")
-def profile(user: sec.CurrentUser = Depends(sec.current_user), db: Session = Depends(get_auth_db)):
+def profile(user: sec.CurrentUser, db: Session):
     u = db.execute(text("""SELECT u.user_id, u.usertype, u.user_status, u.usermode, u.work_mode, u.created_at,
         e.first_name, e.middle_name, e.last_name, e.gender, e.date_of_birth, e.date_of_joining, e.personal_email, e.mobile_number, e.blood_group,
         d.department_name, g.designation_name
@@ -71,9 +59,7 @@ def profile(user: sec.CurrentUser = Depends(sec.current_user), db: Session = Dep
     return d
 
 
-@router.post("/logout")
-def logout(request: Request, response: Response, user: sec.CurrentUser = Depends(sec.current_user),
-           db: Session = Depends(get_auth_db)):
+def logout(request: Request, response: Response, user: sec.CurrentUser, db: Session):
     db.execute(text("UPDATE td_user_session SET revoked_at=now() WHERE session_hash=:h"), dict(h=user.session_hash))
     sec.log_event(db, user.user_id, "LOGOUT", user.session_hash, _ip(request), request.headers.get("user-agent"))
     db.commit()
