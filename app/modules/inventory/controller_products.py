@@ -1,18 +1,14 @@
 """Product master and its classification masters: unit, category, subcategory, group."""
 import json
-from typing import Literal
+from types import SimpleNamespace
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field, ValidationError
+from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.db_helpers import _nf, commit, gen, one, rows
-from ..shared.models import Trimmed
-from ..shared.security import CurrentUser, current_user
-
-
-router = APIRouter(tags=["product masters"])
+from ...shared.db_helpers import _nf, commit, gen, one, rows
+from ...shared.security import CurrentUser
+from .models import GroupIn, InstrumentAttrs, MedicineAttrs, NameIn, ProductIn, SubcategoryIn
 
 
 def _ref(db, table, ref_id, current, label):
@@ -39,22 +35,11 @@ def _update(db, table, row_id, data, user):
             "WHERE id=:id RETURNING id", id=row_id, u=user, **data)
 
 
-# ---------------- Unit, Category, Subcategory, Group ----------------
-class NameIn(Trimmed):
-    name: str = Field(min_length=1, max_length=100)
-    is_active: bool = True
-
-
-class SubcategoryIn(NameIn):
-    category_id: int
-
-
-class GroupIn(NameIn):
-    subcategory_id: int
+SIMPLE: dict[str, SimpleNamespace] = {}   # path -> model and functions of each name-only master, in registration order
 
 
 def _simple_master(path, table, model, prefix, seq, list_sql, parent=None, child=None):
-    """Register list / add / edit routes. parent = (column, table, label), child = (table, column)."""
+    """List / add / edit of a name-only master. parent = (column, table, label), child = (table, column)."""
     def save(db, b, user, row_id=0):
         cur = (one(db, f"SELECT * FROM {table} WHERE id=:i", i=row_id) or _nf()) if row_id else {}
         data = b.model_dump()
@@ -73,18 +58,16 @@ def _simple_master(path, table, model, prefix, seq, list_sql, parent=None, child
         commit(db)
         return one(db, f"SELECT * FROM {table} WHERE id=:i", i=row_id)
 
-    def list_(db: Session = Depends(get_hms), _: CurrentUser = Depends(current_user)):
+    def list_(db: Session, _: CurrentUser):
         return rows(db, list_sql)
 
-    def add(b: model, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+    def add(b: model, db: Session, u: CurrentUser):
         return save(db, b, u.user_id)
 
-    def edit(id: int, b: model, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+    def edit(id: int, b: model, db: Session, u: CurrentUser):
         return save(db, b, u.user_id, id)
 
-    router.add_api_route(path, list_, methods=["GET"], name=f"list {table}")
-    router.add_api_route(path, add, methods=["POST"], status_code=201, name=f"add {table}")
-    router.add_api_route(path + "/{id}", edit, methods=["PUT"], name=f"edit {table}")
+    SIMPLE[path] = SimpleNamespace(table=table, model=model, list_=list_, add=add, edit=edit)
 
 
 _simple_master("/units", "md_unit", NameIn, "UNT", "seq_unit_code", "SELECT * FROM md_unit ORDER BY name")
@@ -102,61 +85,7 @@ _simple_master("/product-groups", "md_product_group", GroupIn, "GRP", "seq_group
                parent=("subcategory_id", "md_subcategory", "Subcategory"))
 
 
-# ---------------- Product ----------------
-class MedicineAttrs(Trimmed):
-    generic_name: str | None = Field(default=None, max_length=255)
-    strength: str = Field(min_length=1, max_length=50)
-    dosage_form: Literal["", "Tablet", "Capsule", "Syrup", "Suspension", "Injection", "IV fluid", "Ointment", "Cream", "Drops", "Inhaler", "Powder", "Other"] = ""
-    route: Literal["Oral", "IV", "IM", "SC", "Topical", "Inhalation", "Other", ""] = ""
-    drug_schedule: Literal["None", "H", "H1", "X", "G", "Narcotic"] = "None"
-    storage: Literal["Room temperature", "Cool place", "2-8 °C", "Frozen"] = "Room temperature"
-    prescription_required: bool = False
-    high_alert: bool = False
-
-
-class InstrumentAttrs(Trimmed):
-    model_number: str | None = Field(default=None, max_length=100)
-    catalogue_number: str | None = Field(default=None, max_length=100)
-    size_spec: str | None = Field(default=None, max_length=100)
-    material: str | None = Field(default=None, max_length=100)
-    usage: Literal["Reusable", "Single-use"] = "Reusable"
-    sterilisation: Literal["Autoclave", "ETO", "Gamma", "Plasma", "Not applicable"] = "Not applicable"
-    risk_class: Literal["A", "B", "C", "D", ""] = ""
-    warranty_months: int | None = Field(default=None, ge=0, le=240)
-    calibration_months: int | None = Field(default=None, ge=1, le=120)  # empty = no calibration
-    serial_tracked: bool = False
-    batch_tracked: bool = False
-    implant: bool = False
-
-
 ATTRS = {"medicine": MedicineAttrs, "instrument": InstrumentAttrs}
-
-
-class Pack(Trimmed):
-    name: str = Field(min_length=1, max_length=50)     # Strip, Box
-    qty: float = Field(gt=1, le=1_000_000)             # base units in one pack
-
-
-class ProductIn(Trimmed):
-    product_type: Literal["medicine", "instrument"]
-    name: str = Field(min_length=2, max_length=255)
-    short_name: str | None = Field(default=None, max_length=100)
-    manufacturer_id: int | None = None
-    vendor_id: int | None = None
-    category_id: int | None = None
-    subcategory_id: int | None = None
-    group_id: int | None = None
-    unit_id: int | None = None
-    pack_size: str = Field(min_length=1, max_length=50)
-    hsn_code: str | None = Field(default=None, max_length=20)
-    gst_rate: float = Field(ge=0, le=100)
-    mrp: float | None = Field(default=None, ge=0, lt=1e12)
-    reorder_level: int | None = Field(default=None, ge=0, le=1_000_000_000)
-    barcode: str | None = Field(default=None, max_length=50)
-    description: str | None = None
-    attributes: dict = {}
-    is_active: bool = True
-    packs: list[Pack] = Field(default=[], max_length=5)
 
 
 PRODUCT_SQL = """SELECT p.*, m.name AS manufacturer_name, v.name AS vendor_name, c.name AS category_name,
@@ -166,8 +95,7 @@ PRODUCT_SQL = """SELECT p.*, m.name AS manufacturer_name, v.name AS vendor_name,
   LEFT JOIN md_product_group g ON g.id=p.group_id LEFT JOIN md_unit u ON u.id=p.unit_id"""
 
 
-@router.get("/products")
-def list_products(db: Session = Depends(get_hms), _: CurrentUser = Depends(current_user)):
+def list_products(db: Session, _: CurrentUser = None):
     return rows(db, PRODUCT_SQL + " ORDER BY p.name, p.id")
 
 
@@ -208,11 +136,9 @@ def _save_product(db, b: ProductIn, user, row_id=0):
     return one(db, PRODUCT_SQL + " WHERE p.id=:i", i=row_id)
 
 
-@router.post("/products", status_code=201)
-def add_product(b: ProductIn, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def add_product(b: ProductIn, db: Session, u: CurrentUser):
     return _save_product(db, b, u.user_id)
 
 
-@router.put("/products/{id}")
-def edit_product(id: int, b: ProductIn, db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def edit_product(id: int, b: ProductIn, db: Session, u: CurrentUser):
     return _save_product(db, b, u.user_id, id)

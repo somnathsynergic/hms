@@ -2,35 +2,21 @@
 from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.db_helpers import _nf, commit, one, rows
-from ..shared.models import Trimmed
-from ..shared.numbering import next_number
-from ..shared.security import CurrentUser, current_user, tenant_id
-from ..shared.stock import default_store, move, use_store
-
-
-router = APIRouter(tags=["stock points"])
-
-
-# ---------------- Stock points ----------------
-class StoreIn(Trimmed):
-    name: str = Field(min_length=2, max_length=100)
-    store_type: Literal["Main store", "Pharmacy", "OT", "Ward"]
-    ward_id: int | None = None
-    is_active: bool = True
+from ...shared.db_helpers import _nf, commit, one, rows
+from ...shared.numbering import next_number
+from ...shared.security import CurrentUser
+from ...shared.stock import default_store, move, use_store
+from .models import CloseIn, CountIn, ReceiveIn, ReorderIn, RequisitionIn, SendIn, StoreIn
 
 
 STORE_SQL = "SELECT s.*, w.name AS ward_name FROM md_store s LEFT JOIN md_ward w ON w.id=s.ward_id WHERE s.tenant_id=:t"
 
 
-@router.get("/stores")
-def list_stores(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_stores(t: int, db: Session):
     default_store(db, t)  # a hospital added later gets its main store here
     commit(db)
     return rows(db, STORE_SQL + " ORDER BY s.is_default DESC, s.name", t=t)
@@ -43,8 +29,7 @@ def _store_checks(db, t: int, b: StoreIn):
         raise HTTPException(400, "Ward not found for this hospital")
 
 
-@router.post("/stores", status_code=201)
-def add_store(b: StoreIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def add_store(b: StoreIn, t: int, db: Session, u: CurrentUser):
     default_store(db, t)
     _store_checks(db, t, b)
     r = one(db, """INSERT INTO md_store(tenant_id,name,store_type,ward_id,is_active,created_by,updated_by)
@@ -53,9 +38,7 @@ def add_store(b: StoreIn, t: int = Depends(tenant_id), db: Session = Depends(get
     return r
 
 
-@router.put("/stores/{id}")
-def edit_store(id: int, b: StoreIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-               u: CurrentUser = Depends(current_user)):
+def edit_store(id: int, b: StoreIn, t: int, db: Session, u: CurrentUser):
     cur = one(db, "SELECT * FROM md_store WHERE id=:i AND tenant_id=:t", i=id, t=t) or _nf()
     _store_checks(db, t, b)
     if not b.is_active:
@@ -69,14 +52,7 @@ def edit_store(id: int, b: StoreIn, t: int = Depends(tenant_id), db: Session = D
     return r
 
 
-class ReorderIn(Trimmed):
-    store_id: int
-    product_id: int
-    reorder_level: float | None = Field(default=None, ge=0, le=1_000_000_000)  # empty removes it
-
-
-@router.post("/reorder-levels")
-def set_reorder(b: ReorderIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def set_reorder(b: ReorderIn, t: int, db: Session):
     use_store(db, t, b.store_id)
     if b.reorder_level is None:
         db.execute(text("DELETE FROM md_store_reorder WHERE store_id=:store_id AND product_id=:product_id"), b.model_dump())
@@ -88,8 +64,7 @@ def set_reorder(b: ReorderIn, t: int = Depends(tenant_id), db: Session = Depends
 
 
 # ---------------- Alerts and ledger ----------------
-@router.get("/stock-alerts")
-def alerts(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def alerts(t: int, db: Session):
     """Low stock by stock point, and batches expired or expiring within 90 days."""
     default = default_store(db, t)
     low = rows(db, """
@@ -122,9 +97,7 @@ def alerts(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
 DOCUMENT = """COALESCE(si.entry_no, i.issue_no, d.damage_no, rt.return_no, rq.req_no, c.count_no)"""
 
 
-@router.get("/stock-ledger")
-def ledger(product_id: int, store_id: int | None = None, batch_id: int | None = None,
-           t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def ledger(product_id: int, store_id: int | None, batch_id: int | None, t: int, db: Session):
     """Every movement of one product with its document and the balance after it."""
     where = "".join(f" AND x.{c}=:{c}" for c, v in (("store_id", store_id), ("batch_id", batch_id)) if v)
     return rows(db, f"""SELECT * FROM (
@@ -138,19 +111,6 @@ def ledger(product_id: int, store_id: int | None = None, batch_id: int | None = 
                 t=t, p=product_id, store_id=store_id, batch_id=batch_id)
 
 
-# ---------------- Requisition and transfer ----------------
-class ReqLine(Trimmed):
-    product_id: int
-    quantity: float = Field(gt=0, le=1_000_000, multiple_of=0.001)
-
-
-class RequisitionIn(Trimmed):
-    from_store_id: int        # asked to send
-    to_store_id: int          # asking
-    remarks: str | None = Field(default=None, max_length=1000)
-    items: list[ReqLine] = Field(min_length=1, max_length=200)
-
-
 REQ_SQL = """SELECT r.*, f.name AS from_store, d.name AS to_store,
       (SELECT count(*) FROM td_requisition_item x WHERE x.requisition_id=r.id) AS items_count,
       (SELECT sum(x.sent - x.received) FROM td_transfer_item x JOIN td_requisition_item y ON y.id=x.requisition_item_id
@@ -158,13 +118,11 @@ REQ_SQL = """SELECT r.*, f.name AS from_store, d.name AS to_store,
     FROM td_requisition r JOIN md_store f ON f.id=r.from_store_id JOIN md_store d ON d.id=r.to_store_id WHERE r.tenant_id=:t"""
 
 
-@router.get("/requisitions")
-def list_requisitions(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_requisitions(t: int, db: Session):
     return rows(db, REQ_SQL + " ORDER BY r.id DESC", t=t)
 
 
-@router.get("/requisitions/{id}")
-def get_requisition(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get_requisition(id: int, t: int, db: Session):
     head = one(db, REQ_SQL + " AND r.id=:i", t=t, i=id) or _nf()
     head["items"] = rows(db, """SELECT x.id, x.product_id, p.name AS product_name, u.name AS unit_name, x.quantity,
           COALESCE((SELECT sum(sent) FROM td_transfer_item k WHERE k.requisition_item_id=x.id), 0) AS sent,
@@ -177,9 +135,7 @@ def get_requisition(id: int, t: int = Depends(tenant_id), db: Session = Depends(
     return head
 
 
-@router.post("/requisitions", status_code=201)
-def raise_requisition(b: RequisitionIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                      u: CurrentUser = Depends(current_user)):
+def raise_requisition(b: RequisitionIn, t: int, db: Session, u: CurrentUser):
     use_store(db, t, b.from_store_id)
     use_store(db, t, b.to_store_id)
     if b.from_store_id == b.to_store_id:
@@ -202,18 +158,7 @@ def _locked(db, id: int, t: int) -> dict:
     return one(db, "SELECT * FROM td_requisition WHERE id=:i AND tenant_id=:t FOR UPDATE", i=id, t=t) or _nf()
 
 
-class SendLine(Trimmed):
-    item_id: int
-    batch_id: int | None = None
-    quantity: float = Field(gt=0, le=1_000_000, multiple_of=0.001)
-
-
-class SendIn(Trimmed):
-    lines: list[SendLine] = Field(min_length=1, max_length=400)
-
-
-@router.post("/requisitions/{id}/send")
-def send(id: int, b: SendIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def send(id: int, b: SendIn, t: int, db: Session, u: CurrentUser):
     """Stock leaves the sender now; it reaches the other side when receipt is confirmed."""
     req = _locked(db, id, t)
     if req["status"] not in ("Raised", "Part sent"):
@@ -241,18 +186,7 @@ def send(id: int, b: SendIn, t: int = Depends(tenant_id), db: Session = Depends(
     return get_requisition(id, t, db)
 
 
-class ReceiveLine(Trimmed):
-    transfer_id: int
-    received: float = Field(ge=0, le=1_000_000, multiple_of=0.001)
-
-
-class ReceiveIn(Trimmed):
-    lines: list[ReceiveLine] = Field(min_length=1, max_length=400)
-
-
-@router.post("/requisitions/{id}/receive")
-def receive(id: int, b: ReceiveIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-            u: CurrentUser = Depends(current_user)):
+def receive(id: int, b: ReceiveIn, t: int, db: Session, u: CurrentUser):
     """The counter confirms what arrived. A shortfall stays on record and does not come into stock."""
     req = _locked(db, id, t)
     for line in b.lines:
@@ -275,12 +209,7 @@ def receive(id: int, b: ReceiveIn, t: int = Depends(tenant_id), db: Session = De
     return get_requisition(id, t, db)
 
 
-class CloseIn(Trimmed):
-    reason: str = Field(min_length=3, max_length=500)
-
-
-@router.post("/requisitions/{id}/close")
-def close(id: int, b: CloseIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def close(id: int, b: CloseIn, t: int, db: Session, u: CurrentUser):
     """Stop waiting: reject or cancel one nothing was sent against, or settle a part-sent one."""
     req = _locked(db, id, t)
     if req["status"] == "Raised":
@@ -297,32 +226,15 @@ def close(id: int, b: CloseIn, t: int = Depends(tenant_id), db: Session = Depend
     return get_requisition(id, t, db)
 
 
-# ---------------- Opening stock, physical count, adjustment ----------------
-class CountLine(Trimmed):
-    product_id: int
-    batch_no: str | None = Field(default=None, max_length=50)
-    expiry_date: date | None = None
-    counted_qty: float = Field(ge=0, le=1_000_000, multiple_of=0.001)
-
-
-class CountIn(Trimmed):
-    store_id: int
-    count_type: Literal["Opening stock", "Physical count", "Adjustment"]
-    remarks: str | None = Field(default=None, max_length=1000)
-    items: list[CountLine] = Field(min_length=1, max_length=1000)
-
-
 COUNT_SQL = """SELECT c.*, s.name AS store_name, (SELECT count(*) FROM td_count_item x WHERE x.count_id=c.id) AS items_count
     FROM td_count c JOIN md_store s ON s.id=c.store_id WHERE c.tenant_id=:t"""
 
 
-@router.get("/stock-counts")
-def list_counts(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_counts(t: int, db: Session):
     return rows(db, COUNT_SQL + " ORDER BY c.id DESC", t=t)
 
 
-@router.get("/stock-counts/{id}")
-def get_count(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get_count(id: int, t: int, db: Session):
     head = one(db, COUNT_SQL + " AND c.id=:i", t=t, i=id) or _nf()
     head["items"] = rows(db, """SELECT x.*, p.name AS product_name, u.name AS unit_name, x.counted_qty - x.system_qty AS difference
         FROM td_count_item x JOIN md_product p ON p.id=x.product_id LEFT JOIN md_unit u ON u.id=p.unit_id
@@ -330,8 +242,7 @@ def get_count(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hm
     return head
 
 
-@router.post("/stock-counts", status_code=201)
-def add_count(b: CountIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
+def add_count(b: CountIn, t: int, db: Session, u: CurrentUser):
     """Save the count sheet. The system quantity is noted now; nothing moves until approval."""
     use_store(db, t, b.store_id)
     if b.count_type == "Adjustment" and len(b.remarks or "") < 3:
@@ -366,9 +277,7 @@ def add_count(b: CountIn, t: int = Depends(tenant_id), db: Session = Depends(get
     return get_count(head["id"], t, db)
 
 
-@router.post("/stock-counts/{id}/{action}")
-def decide_count(id: int, action: Literal["approve", "cancel"], t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                 u: CurrentUser = Depends(current_user)):
+def decide_count(id: int, action: Literal["approve", "cancel"], t: int, db: Session, u: CurrentUser):
     """Approval posts the difference found at counting time, so later movements are not undone."""
     head = one(db, "SELECT * FROM td_count WHERE id=:i AND tenant_id=:t FOR UPDATE", i=id, t=t) or _nf()
     if head["status"] != "Draft":

@@ -1,49 +1,16 @@
 """Inventory: stock in, current stock and item sale rates. Everything here is per tenant."""
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.db_helpers import _nf, commit, one, rows
-from ..shared.models import Trimmed
-from ..shared.numbering import next_number
-from ..shared.pricing import price_line
-from ..shared.security import CurrentUser, current_user, tenant_id
-from ..shared.stock import move, use_store
-
-
-router = APIRouter(tags=["inventory"])
-
-
-# ---------------- Stock in ----------------
-# An entry is saved as a draft (td_stock_in + td_stock_in_item). Finalizing it creates the batches,
-# writes the transactions and increases the balances; a finalized entry cannot be changed.
-MAX_ITEMS = 500
-
-
-class LineIn(Trimmed):
-    product_id: int
-    batch_no: str | None = Field(default=None, max_length=50)
-    expiry_date: date | None = None
-    unit_id: int | None = None      # the product's unit; chosen here only if the product has none
-    quantity: float = Field(gt=0, le=1_000_000, multiple_of=0.001)  # in the pack named, else in the base unit
-    pack_name: str | None = Field(default=None, max_length=50)
-    free_quantity: float = Field(default=0, ge=0, le=1_000_000, multiple_of=0.001)
-    purchase_rate: float | None = Field(default=None, ge=0, lt=1e10)   # of one pack or unit, as entered
-    mrp: float | None = Field(default=None, gt=0, lt=1e10)             # of one pack or unit, as entered
-    mfg_date: date | None = None
-
-
-class StockIn(Trimmed):
-    entry_date: date = Field(default_factory=date.today)
-    store_id: int | None = None       # main store when empty
-    invoice_no: str | None = Field(default=None, max_length=50)
-    vendor_id: int | None = None
-    remarks: str | None = None
-    items: list[LineIn] = Field(min_length=1, max_length=MAX_ITEMS)
+from ...shared.db_helpers import _nf, commit, one, rows
+from ...shared.numbering import next_number
+from ...shared.pricing import price_line
+from ...shared.security import CurrentUser
+from ...shared.stock import move, use_store
+from .models import BlockIn, LineIn, ReasonIn, SaleRateIn, StockIn
 
 
 def _check_lines(db, lines: list[LineIn], entry_date: date):
@@ -121,15 +88,13 @@ def _save_lines(db, stock_in_id: int, lines: list[LineIn]):
                    dict(line.model_dump(), s=stock_in_id, pack_qty=_pack_qty(packs, line, 0)))
 
 
-@router.get("/stock-in")
-def list_stock_in(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_stock_in(t: int, db: Session):
     return rows(db, """SELECT s.*, v.name AS vendor_name, (SELECT name FROM md_store WHERE id=s.store_id) AS store_name,
           (SELECT count(*) FROM td_stock_in_item x WHERE x.stock_in_id=s.id) AS items_count
         FROM td_stock_in s LEFT JOIN md_vendor v ON v.id=s.vendor_id WHERE s.tenant_id=:t ORDER BY s.id DESC""", t=t)
 
 
-@router.get("/stock-in/{id}")
-def get_stock_in(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def get_stock_in(id: int, t: int, db: Session):
     head = one(db, """SELECT s.*, v.name AS vendor_name FROM td_stock_in s LEFT JOIN md_vendor v ON v.id=s.vendor_id
         WHERE s.id=:i AND s.tenant_id=:t""", i=id, t=t) or _nf()
     head["items"] = rows(db, """SELECT x.*, p.name AS product_name, u.name AS unit_name FROM td_stock_in_item x
@@ -137,9 +102,7 @@ def get_stock_in(id: int, t: int = Depends(tenant_id), db: Session = Depends(get
     return head
 
 
-@router.post("/stock-in", status_code=201)
-def add_stock_in(b: StockIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                 u: CurrentUser = Depends(current_user)):
+def add_stock_in(b: StockIn, t: int, db: Session, u: CurrentUser):
     _check_head(db, b)
     head = one(db, """INSERT INTO td_stock_in(tenant_id,store_id,entry_no,entry_date,invoice_no,vendor_id,remarks,created_by)
         VALUES (:t,:s,:no,:d,:inv,:v,:r,:u) RETURNING id""", s=use_store(db, t, b.store_id),
@@ -150,9 +113,7 @@ def add_stock_in(b: StockIn, t: int = Depends(tenant_id), db: Session = Depends(
     return get_stock_in(head["id"], t, db)
 
 
-@router.put("/stock-in/{id}")
-def edit_stock_in(id: int, b: StockIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                  u: CurrentUser = Depends(current_user)):
+def edit_stock_in(id: int, b: StockIn, t: int, db: Session, u: CurrentUser):
     _draft(db, id, t)
     _check_head(db, b)
     one(db, """UPDATE td_stock_in SET store_id=:s,entry_date=:d,invoice_no=:inv,vendor_id=:v,remarks=:r,updated_by=:u,updated_at=now()
@@ -162,17 +123,14 @@ def edit_stock_in(id: int, b: StockIn, t: int = Depends(tenant_id), db: Session 
     return get_stock_in(id, t, db)
 
 
-@router.delete("/stock-in/{id}")
-def delete_stock_in(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def delete_stock_in(id: int, t: int, db: Session):
     _draft(db, id, t)
     db.execute(text("DELETE FROM td_stock_in WHERE id=:i"), dict(i=id))
     commit(db)
     return {"ok": True}
 
 
-@router.post("/stock-in/{id}/finalize")
-def finalize_stock_in(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                      u: CurrentUser = Depends(current_user)):
+def finalize_stock_in(id: int, t: int, db: Session, u: CurrentUser):
     """Move the stock: batches, transactions, balances and the status change in one database transaction."""
     head = _draft(db, id, t)
     lines = [LineIn(**{k: r[k] for k in LineIn.model_fields}) for r in
@@ -200,13 +158,7 @@ def finalize_stock_in(id: int, t: int = Depends(tenant_id), db: Session = Depend
     return get_stock_in(id, t, db)
 
 
-class ReasonIn(Trimmed):
-    reason: str = Field(min_length=3, max_length=500)
-
-
-@router.post("/stock-in/{id}/reverse")
-def reverse_stock_in(id: int, b: ReasonIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                     u: CurrentUser = Depends(current_user)):
+def reverse_stock_in(id: int, b: ReasonIn, t: int, db: Session, u: CurrentUser):
     """Take a finalised entry back out. Possible only while all of its stock is still there."""
     head = one(db, "SELECT * FROM td_stock_in WHERE id=:i AND tenant_id=:t FOR UPDATE", i=id, t=t) or _nf()
     if head["status"] != "FINAL":
@@ -221,14 +173,7 @@ def reverse_stock_in(id: int, b: ReasonIn, t: int = Depends(tenant_id), db: Sess
     return get_stock_in(id, t, db)
 
 
-class BlockIn(Trimmed):
-    blocked: bool
-    reason: str | None = Field(default=None, max_length=500)
-
-
-@router.post("/batches/{id}/block")
-def block_batch(id: int, b: BlockIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                u: CurrentUser = Depends(current_user)):
+def block_batch(id: int, b: BlockIn, t: int, db: Session, u: CurrentUser):
     """A blocked batch (recall, quality doubt) cannot be issued anywhere until it is released."""
     one(db, "SELECT 1 x FROM td_stock WHERE tenant_id=:t AND batch_id=:b", t=t, b=id) or _nf()
     if b.blocked and len(b.reason or "") < 3:
@@ -240,8 +185,7 @@ def block_batch(id: int, b: BlockIn, t: int = Depends(tenant_id), db: Session = 
 
 
 # ---------------- Current stock ----------------
-@router.get("/stock")
-def current_stock(store_id: int | None = None, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def current_stock(store_id: int | None, t: int, db: Session):
     only = " AND s.store_id=:s" if store_id else ""
     return rows(db, f"""SELECT s.id, s.store_id, w.name AS store_name, s.quantity, p.code, p.name AS product_name, p.product_type,
           p.reorder_level, u.name AS unit_name, s.batch_id, b.batch_no, b.expiry_date, b.mrp, b.purchase_rate, b.is_blocked, b.block_reason
@@ -250,20 +194,7 @@ def current_stock(store_id: int | None = None, t: int = Depends(tenant_id), db: 
                 t=t, s=store_id)
 
 
-# ---------------- Item sale rate ----------------
-# A rate belongs to a batch of a product. batch_id is empty for stock without a batch; such a rate
-# also applies to any batch that has no rate of its own.
-class SaleRateIn(BaseModel):
-    product_id: int
-    batch_id: int | None = None
-    sale_rate: float = Field(gt=0, lt=1e12)          # price of one unit
-    discount_percent: float = Field(default=0, ge=0, le=100)
-    gst_inclusive: bool = True
-    effective_from: date = Field(default_factory=date.today)
-
-
-@router.get("/sale-rates")
-def list_sale_rates(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_sale_rates(t: int, db: Session):
     """One row for each batch in stock or already priced, with the rate in force today."""
     data = rows(db, """
         WITH batches AS (
@@ -290,15 +221,12 @@ def list_sale_rates(t: int = Depends(tenant_id), db: Session = Depends(get_hms))
     return data
 
 
-@router.get("/sale-rates/{product_id}")
-def sale_rate_history(product_id: int, batch_id: int | None = None, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def sale_rate_history(product_id: int, batch_id: int | None, t: int, db: Session):
     return rows(db, """SELECT * FROM td_sale_rate WHERE tenant_id=:t AND product_id=:p AND batch_id IS NOT DISTINCT FROM :b
         ORDER BY effective_from DESC""", t=t, p=product_id, b=batch_id)
 
 
-@router.post("/sale-rates", status_code=201)
-def set_sale_rate(b: SaleRateIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                  u: CurrentUser = Depends(current_user)):
+def set_sale_rate(b: SaleRateIn, t: int, db: Session, u: CurrentUser):
     product = one(db, "SELECT mrp, gst_rate FROM md_product WHERE id=:i AND is_active", i=b.product_id)
     if not product:
         raise HTTPException(400, "Product is inactive or invalid")

@@ -11,19 +11,20 @@ from .modules.staff import main as staff
 from .modules.ward_bed import main as ward_bed
 from .modules.patient_registration import main as patient_registration
 from .modules.vendor import main as vendor
+from .modules.inventory import main as inventory
 from .modules.bulk_upload import main as bulk_upload
 from .modules.admission import main as admission
 from .modules.equipment import main as equipment
-from .routers import products, stock, issues, damage_returns, stockflow, registers
+from .routers import issues, damage_returns, registers
 
 app = FastAPI(title="HMS API")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","), allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 for r in (users_access.router, hospital_setup.router, tariff.scheme_router, staff.staff_category_router,
           ward_bed.router, staff.router, patient_registration.router, vendor.router,
-          products.router, stock.router, bulk_upload.router, issues.router,
+          inventory.product_router, inventory.stock_router, bulk_upload.router, issues.router,
           damage_returns.router, tariff.rate_router, hospital_setup.number_series_router, admission.router,
-          ward_bed.board_router, admission.summary_router, stockflow.router, registers.router,
+          ward_bed.board_router, admission.summary_router, inventory.point_router, registers.router,
           admission.statement_router, equipment.router):
     app.include_router(r, prefix="/api")
 

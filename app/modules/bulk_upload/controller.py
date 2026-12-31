@@ -17,11 +17,11 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ...routers import products, stock
 from ...shared.database import hms_engine
 from ...shared.db_helpers import one, rows
 from ...shared.security import CurrentUser
 from ..hospital_setup import controller as hospital_setup, models as hospital_setup_models
+from ..inventory import controller as inventory, controller_products as inventory_products, models as inventory_models
 from ..staff import controller as staff, models as staff_models
 from ..tariff import controller as tariff, controller_rates as tariff_rates, models as tariff_models
 from ..vendor import controller as vendor, models as vendor_models
@@ -70,10 +70,6 @@ def plain(fn):
 
 def scoped(fn):
     return lambda b, t, db, u: fn(b, t, db, u)
-
-
-def route(path):
-    return next(r.endpoint for r in products.router.routes if r.path == path and "POST" in r.methods)
 
 
 ORDER = Col("sort_order", "0 to 999", kind="int")
@@ -138,11 +134,11 @@ MASTERS = {
         Col("bank_name", "Primary bank account. Fill with account_no and ifsc_code", group="banking"), Col("account_no", group="banking"),
         Col("ifsc_code", group="banking"), Col("branch_name", group="banking"),
         Col("payment_mode_pref", choices=("NEFT", "RTGS", "IMPS", "UPI", "Cheque"), group="banking")]),
-    "units": Master("Unit", products.NameIn, plain(route("/units")), [NAME, active()]),
-    "categories": Master("Category", products.NameIn, plain(route("/categories")), [NAME, active()]),
-    "subcategories": Master("Subcategory", products.SubcategoryIn, plain(route("/subcategories")), [
+    "units": Master("Unit", inventory_models.NameIn, plain(inventory_products.SIMPLE["/units"].add), [NAME, active()]),
+    "categories": Master("Category", inventory_models.NameIn, plain(inventory_products.SIMPLE["/categories"].add), [NAME, active()]),
+    "subcategories": Master("Subcategory", inventory_models.SubcategoryIn, plain(inventory_products.SIMPLE["/subcategories"].add), [
         Col("category", "Category name or code", True, key="category_id", ref="md_category"), NAME, active()]),
-    "product-groups": Master("Group", products.GroupIn, plain(route("/product-groups")), [
+    "product-groups": Master("Group", inventory_models.GroupIn, plain(inventory_products.SIMPLE["/product-groups"].add), [
         Col("category", "Category name or code", True, key="category_id", ref="md_category"),
         Col("subcategory", "Subcategory name or code, within the category", True, key="subcategory_id", ref="md_subcategory", scope=("category_id", "category_id")),
         NAME, active()]),
@@ -159,7 +155,7 @@ def _choices(model, name):
 
 def _product(kind, title, attrs):
     # Code is generated; manufacturer, vendor, unit and classification are added by editing the saved product.
-    return Master(title, products.ProductIn, plain(products.add_product), [
+    return Master(title, inventory_models.ProductIn, plain(inventory_products.add_product), [
         Col("name", req=True), *[c for c in attrs if c.req], Col("pack_size", "e.g. 10 tablets per strip", True),
         Col("gst_rate", "Percent, 0 to 100", True, kind="number"), *[c for c in attrs if not c.req], Col("short_name"), Col("hsn_code"),
         Col("mrp", kind="number"), Col("reorder_level", kind="int"), Col("barcode"), DESC, active()],
@@ -170,18 +166,18 @@ def _product(kind, title, attrs):
 
 MASTERS["products-medicine"] = _product("medicine", "Medicine", [
     _attr("strength", "e.g. 500 mg", True), _attr("generic_name", "Generic name / composition"),
-    _attr("dosage_form", choices=_choices(products.MedicineAttrs, "dosage_form")),
-    _attr("route", choices=_choices(products.MedicineAttrs, "route")),
-    _attr("drug_schedule", choices=_choices(products.MedicineAttrs, "drug_schedule")),
-    _attr("storage", choices=_choices(products.MedicineAttrs, "storage")),
+    _attr("dosage_form", choices=_choices(inventory_models.MedicineAttrs, "dosage_form")),
+    _attr("route", choices=_choices(inventory_models.MedicineAttrs, "route")),
+    _attr("drug_schedule", choices=_choices(inventory_models.MedicineAttrs, "drug_schedule")),
+    _attr("storage", choices=_choices(inventory_models.MedicineAttrs, "storage")),
     _attr("prescription_required", kind="bool"), _attr("high_alert", kind="bool")])
 
 
 MASTERS["products-instrument"] = _product("instrument", "Instrument", [
     _attr("model_number"), _attr("catalogue_number"), _attr("size_spec"), _attr("material"),
-    _attr("usage", choices=_choices(products.InstrumentAttrs, "usage")),
-    _attr("sterilisation", choices=_choices(products.InstrumentAttrs, "sterilisation")),
-    _attr("risk_class", choices=_choices(products.InstrumentAttrs, "risk_class")),
+    _attr("usage", choices=_choices(inventory_models.InstrumentAttrs, "usage")),
+    _attr("sterilisation", choices=_choices(inventory_models.InstrumentAttrs, "sterilisation")),
+    _attr("risk_class", choices=_choices(inventory_models.InstrumentAttrs, "risk_class")),
     _attr("warranty_months", kind="int"), _attr("calibration_months", kind="int"), _attr("serial_tracked", kind="bool"), _attr("batch_tracked", kind="bool"), _attr("implant", kind="bool")])
 
 
@@ -254,7 +250,7 @@ def stock_template(db: Session, _: CurrentUser = None):
         head.fill = PatternFill("solid", fgColor="B45309" if col.req else "0F766E")
         data.column_dimensions[letter].width = 20
         if col.kind != "number":
-            for r in range(2, stock.MAX_ITEMS + 2):
+            for r in range(2, inventory_models.MAX_ITEMS + 2):
                 data.cell(r, i).number_format = "@"
         if col.ref:
             names = _ref_values(db, col, None)
@@ -265,14 +261,14 @@ def stock_template(db: Session, _: CurrentUser = None):
                 dv = DataValidation(type="list", formula1=f"=Units!$A$1:$A${len(names)}", allow_blank=True)
                 dv.showErrorMessage = False
                 data.add_data_validation(dv)
-                dv.add(f"{letter}2:{letter}{stock.MAX_ITEMS + 1}")
+                dv.add(f"{letter}2:{letter}{inventory_models.MAX_ITEMS + 1}")
     for c, (head, width) in enumerate(zip(("Column", "Required", "What to enter"), (20, 10, 60)), 1):
         info.cell(1, c, head).font = Font(bold=True)
         info.column_dimensions[get_column_letter(c)].width = width
     for r, col in enumerate(STOCK_COLS, 2):
         for c, v in enumerate((col.name, "Yes" if col.req else "", col.note), 1):
             info.cell(r, c, v)
-    info.cell(len(STOCK_COLS) + 3, 1, f"One item per row, up to {stock.MAX_ITEMS}. Uploading saves a draft stock-in; "
+    info.cell(len(STOCK_COLS) + 3, 1, f"One item per row, up to {inventory_models.MAX_ITEMS}. Uploading saves a draft stock-in; "
                                       "stock increases only when you finalize it.")
     for c, (head, width) in enumerate(zip(("product_code", "name", "type", "unit"), (20, 45, 14, 14)), 1):
         items.cell(1, c, head).font = Font(bold=True)
@@ -285,7 +281,7 @@ def stock_template(db: Session, _: CurrentUser = None):
     if found:
         dv = DataValidation(type="list", formula1=f"=Products!$A$2:$A${len(found) + 1}", allow_blank=True)
         data.add_data_validation(dv)
-        dv.add(f"A2:A{stock.MAX_ITEMS + 1}")
+        dv.add(f"A2:A{inventory_models.MAX_ITEMS + 1}")
     return _download(wb, "stock-in")
 
 
@@ -302,14 +298,14 @@ def _stock_line(db, record, today):
     product = one(db, "SELECT id FROM md_product WHERE lower(code)=lower(:c) AND is_active", c=code)
     if not product:
         raise ValueError(f"product_code: '{code}' was not found among active products")
-    line = stock.LineIn(product_id=product["id"], **values)
-    stock._check_lines(db, [line], today)
+    line = inventory_models.LineIn(product_id=product["id"], **values)
+    inventory._check_lines(db, [line], today)
     return line
 
 
 def stock_upload(file: UploadFile, x_tenant_id: int | None, db: Session, u: CurrentUser):
-    tenant = _tenant(db, Master("Stock In", stock.StockIn, None, [], tenant=True), x_tenant_id)
-    records = _records(file, STOCK_COLS, stock.MAX_ITEMS)
+    tenant = _tenant(db, Master("Stock In", inventory_models.StockIn, None, [], tenant=True), x_tenant_id)
+    records = _records(file, STOCK_COLS, inventory_models.MAX_ITEMS)
     today, lines, errors = date.today(), [], []
     for number, record in records:
         try:
@@ -319,7 +315,7 @@ def stock_upload(file: UploadFile, x_tenant_id: int | None, db: Session, u: Curr
     saved = None
     if not errors:
         try:
-            saved = stock.add_stock_in(stock.StockIn(items=[line for _, line in lines]), tenant, db, u)
+            saved = inventory.add_stock_in(inventory_models.StockIn(items=[line for _, line in lines]), tenant, db, u)
         except HTTPException as e:  # e.g. two rows giving one batch different expiry dates ("Item n: ...")
             item, _, message = str(e.detail).partition(": ")
             if not item.startswith("Item "):
