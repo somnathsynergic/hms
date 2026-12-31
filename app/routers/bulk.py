@@ -18,11 +18,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..modules.hospital_setup import controller as hospital_setup, models as hospital_setup_models
+from ..modules.tariff import controller as tariff, controller_rates as tariff_rates, models as tariff_models
 from ..modules.vendor import controller as vendor, models as vendor_models
 from ..shared.database import get_hms, hms_engine
 from ..shared.db_helpers import one, rows
 from ..shared.security import CurrentUser, current_user
-from . import hrms, masters, products, rates, stock
+from . import hrms, masters, products, stock
 
 
 router = APIRouter(prefix="/bulk", tags=["bulk upload"])
@@ -95,19 +96,19 @@ MASTERS = {
         Col("bed_category", "Bed category name or code", True, key="bed_category_id", ref="md_bed_category"),
         Col("bed_status", "Default status if left empty", key="bed_status_id", ref="md_bed_status"),
         Col("remarks"), active()], tenant=True),
-    "packages": Master("Package", rates.PackageIn, scoped(rates.add_package), [
+    "packages": Master("Package", tariff_models.PackageIn, scoped(tariff_rates.add_package), [
         Col("payer_type", req=True, choices=("Ayushman Bharat", "Medical insurance", "Direct cash")), Col("code", req=True), NAME,
         Col("amount", req=True, kind="number"), Col("upper_limit", "Limit in rupees", True, kind="number"), Col("effective_from", "DD-MM-YYYY or YYYY-MM-DD", True, kind="date"),
         Col("effective_to", "Leave empty if it has no end date", kind="date"), active()], tenant=True),
-    "rates": Master("Rate", rates.RateIn, scoped(rates.add_rate), [
+    "rates": Master("Rate", tariff_models.RateIn, scoped(tariff_rates.add_rate), [
         Col("charge_type", req=True, choices=("Day rate", "Test", "Procedure", "Equipment")),
         Col("ward_type", "Day rate only", choices=("ITU", "General", "Executive")),
         Col("name", "Test, procedure or equipment. Leave empty for a day rate"),
         Col("unit", "Equipment only: per day or per hour", choices=("Per day", "Per hour")),
         Col("amount", req=True, kind="number"), Col("effective_from", "DD-MM-YYYY or YYYY-MM-DD", True, kind="date"),
         Col("effective_to", "Leave empty if it has no end date", kind="date"), active()], tenant=True),
-    "payment-categories": Master("Payment Category", masters.PaymentCategoryIn, plain(masters.add_payment_category), [NAME, DESC, ORDER, active()]),
-    "schemes": Master("Scheme", masters.SchemeIn, plain(masters.add_scheme), [
+    "payment-categories": Master("Payment Category", tariff_models.PaymentCategoryIn, plain(tariff.add_payment_category), [NAME, DESC, ORDER, active()]),
+    "schemes": Master("Scheme", tariff_models.SchemeIn, plain(tariff.add_scheme), [
         Col("payment_category", "Payment category name or code", True, key="payment_category_id", ref="md_payment_category"),
         NAME, DESC, active()]),
     "bed-categories": Master("Bed Category", masters.BedCategoryIn, plain(masters.add_bed_category), [NAME, DESC, ORDER, active()]),
