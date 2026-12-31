@@ -1,0 +1,26 @@
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
+from fastapi.middleware.cors import CORSMiddleware
+
+from .config import settings
+from .routers import auth, hrms, inventory, masters, patients, products, stock, bulk, issues, damage_returns, rates, numbering, admissions, bedboard, summaries, stockflow, registers, equipment
+
+app = FastAPI(title="HMS API")
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","), allow_credentials=True,
+                   allow_methods=["*"], allow_headers=["*"])
+for r in (auth.router, masters.router, hrms.router, patients.router, inventory.router, products.router, stock.router, bulk.router, issues.router, damage_returns.router, rates.router, numbering.router, admissions.router, bedboard.router, summaries.router, stockflow.router, registers.router, equipment.router):
+    app.include_router(r, prefix="/api")
+
+
+@app.exception_handler(IntegrityError)
+async def integrity_handler(_: Request, e: IntegrityError):
+    msg = str(e.orig).lower()
+    if "unique" in msg or "duplicate" in msg:
+        return JSONResponse({"detail": "A record with this name / code already exists"}, status_code=409)
+    return JSONResponse({"detail": "Invalid reference or value"}, status_code=400)
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
