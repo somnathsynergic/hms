@@ -4,17 +4,18 @@ from sqlalchemy.exc import IntegrityError
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config.settings import settings
+from .modules.hospital_setup import main as hospital_setup
 from .modules.vendor import main as vendor
-from .routers import auth, masters, hrms, patients, products, stock, bulk, issues, damage_returns, rates, numbering, admissions, bedboard, summaries, stockflow, registers, equipment
+from .routers import auth, masters, hrms, patients, products, stock, bulk, issues, damage_returns, rates, admissions, bedboard, summaries, stockflow, registers, equipment
 
 app = FastAPI(title="HMS API")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","), allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
-for r in (auth.router, masters.router, hrms.router, patients.router,
-          vendor.router, products.router, stock.router, bulk.router,
-          issues.router, damage_returns.router, rates.router, numbering.router,
-          admissions.router, bedboard.router, summaries.router, stockflow.router,
-          registers.router, equipment.router):
+for r in (auth.router, hospital_setup.router, masters.router, hrms.router,
+          patients.router, vendor.router, products.router, stock.router,
+          bulk.router, issues.router, damage_returns.router, rates.router,
+          hospital_setup.number_series_router, admissions.router, bedboard.router, summaries.router,
+          stockflow.router, registers.router, equipment.router):
     app.include_router(r, prefix="/api")
 
 

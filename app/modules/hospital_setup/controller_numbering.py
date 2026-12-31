@@ -1,22 +1,12 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ..shared.database import get_hms
-from ..shared.db_helpers import _nf, commit, one
-from ..shared.models import Trimmed
-from ..shared.numbering import DOC_TYPES, MAX_LENGTH, _format, _series, fin_year
-from ..shared.security import CurrentUser, current_user, tenant_id
-
-
-router = APIRouter(tags=["number series"])
-
-
-class SeriesIn(Trimmed):
-    prefix: str = Field(min_length=1, max_length=8, pattern=r"^[A-Za-z0-9\-]+$")
-    digits: int = Field(ge=3, le=8)
+from ...shared.db_helpers import _nf, commit, one
+from ...shared.numbering import DOC_TYPES, MAX_LENGTH, _format, _series, fin_year
+from ...shared.security import CurrentUser
+from .models import SeriesIn
 
 
 def _view(db, s: dict) -> dict:
@@ -27,16 +17,13 @@ def _view(db, s: dict) -> dict:
                 next_number=_format(s["prefix"], year, issued + 1, s["digits"]))
 
 
-@router.get("/number-series")
-def list_series(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
+def list_series(t: int, db: Session):
     data = [_view(db, _series(db, t, d)) for d in DOC_TYPES]
     commit(db)
     return data
 
 
-@router.put("/number-series/{id}")
-def edit_series(id: int, b: SeriesIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-                u: CurrentUser = Depends(current_user)):
+def edit_series(id: int, b: SeriesIn, t: int, db: Session, u: CurrentUser):
     s = one(db, "SELECT * FROM md_number_series WHERE id=:i AND tenant_id=:t FOR UPDATE", i=id, t=t) or _nf()
     prefix = b.prefix.upper()
     if (prefix, b.digits) != (s["prefix"], s["digits"]) and _view(db, s)["issued"]:

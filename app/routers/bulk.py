@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..modules.hospital_setup import controller as hospital_setup, models as hospital_setup_models
 from ..modules.vendor import controller as vendor, models as vendor_models
 from ..shared.database import get_hms, hms_engine
 from ..shared.db_helpers import one, rows
@@ -79,10 +80,10 @@ NAME = Col("name", req=True)
 
 
 MASTERS = {
-    "tenants": Master("Tenant", masters.TenantIn, plain(masters.add_tenant), [
+    "tenants": Master("Tenant", hospital_setup_models.TenantIn, plain(hospital_setup.add_tenant), [
         NAME, Col("tenant_type", choices=("HOSPITAL", "OPERATOR")), Col("address"), Col("phone"), Col("email"), active()],
         dup="SELECT 1 x FROM md_tenant WHERE lower(name)=lower(:name)"),
-    "departments": Master("Department", masters.DeptIn, scoped(masters.add_dept), [NAME, DESC, active()], tenant=True,
+    "departments": Master("Department", hospital_setup_models.DeptIn, scoped(hospital_setup.add_dept), [NAME, DESC, active()], tenant=True,
                           dup="SELECT 1 x FROM md_department WHERE tenant_id=:t AND lower(name)=lower(:name)"),
     "wards": Master("Ward", masters.WardIn, scoped(masters.add_ward), [
         Col("department", "Department name or code", True, key="department_id", ref="md_department", tenant=True),
