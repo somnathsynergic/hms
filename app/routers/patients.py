@@ -3,16 +3,17 @@ import re
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import field_validator, model_validator, BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..security import CurrentUser, current_user, tenant_id
-from .masters import commit, one, rows, _nf
+from ..shared.dates import age_text
+from ..shared.db_helpers import _nf, commit, one, rows
+from ..shared.security import CurrentUser, current_user, tenant_id
+
 
 router = APIRouter(prefix="/patients", tags=["patients"])
-
 MAX_FILE = 3_000_000  # chars of base64 data URL
 
 
@@ -184,17 +185,6 @@ class QuickIn(BaseModel):
 
 def approx_dob(y, m, d) -> date:
     return date.today() - timedelta(days=(y or 0) * 365 + (m or 0) * 30 + (d or 0))
-
-
-def age_text(dob: date | None):
-    if not dob:
-        return None
-    t = date.today()
-    y = t.year - dob.year - ((t.month, t.day) < (dob.month, dob.day))
-    if y >= 1:
-        return f"{y} Y"
-    mo = (t.year - dob.year) * 12 + t.month - dob.month - (t.day < dob.day)
-    return f"{mo} M" if mo >= 1 else f"{(t - dob).days} D"
 
 
 def mask_id(t, n):

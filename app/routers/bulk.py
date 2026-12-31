@@ -8,23 +8,22 @@ import io
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Response, UploadFile
-from openpyxl import Workbook, load_workbook
+from fastapi import APIRouter, Depends, File, HTTPException, Header, Response, UploadFile
+from openpyxl import load_workbook, Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 from pydantic import ValidationError
-from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..routers import hrms, inventory, masters, products, rates, stock
 from ..shared.database import get_hms, hms_engine
-from ..security import CurrentUser, current_user
-from . import hrms, inventory, masters, products, rates, stock
-from .masters import one, rows
+from ..shared.db_helpers import one, rows
+from ..shared.security import CurrentUser, current_user
+
 
 router = APIRouter(prefix="/bulk", tags=["bulk upload"])
-
 MAX_BYTES, MAX_ROWS = 5_000_000, 2000
 
 
@@ -76,6 +75,7 @@ def route(path):
 ORDER = Col("sort_order", "0 to 999", kind="int")
 DESC = Col("description")
 NAME = Col("name", req=True)
+
 
 MASTERS = {
     "tenants": Master("Tenant", masters.TenantIn, plain(masters.add_tenant), [
@@ -171,6 +171,8 @@ MASTERS["products-medicine"] = _product("medicine", "Medicine", [
     _attr("drug_schedule", choices=_choices(products.MedicineAttrs, "drug_schedule")),
     _attr("storage", choices=_choices(products.MedicineAttrs, "storage")),
     _attr("prescription_required", kind="bool"), _attr("high_alert", kind="bool")])
+
+
 MASTERS["products-instrument"] = _product("instrument", "Instrument", [
     _attr("model_number"), _attr("catalogue_number"), _attr("size_spec"), _attr("material"),
     _attr("usage", choices=_choices(products.InstrumentAttrs, "usage")),

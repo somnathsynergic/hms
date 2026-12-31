@@ -4,9 +4,10 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from .. import security as sec
 from ..config.settings import settings
+from ..shared import security as sec
 from ..shared.database import get_auth_db
+
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

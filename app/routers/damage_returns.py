@@ -7,14 +7,16 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..security import CurrentUser, current_user, tenant_id
-from ..stockops import move, use_store
-from .inventory import Trimmed
-from .issues import PATIENT, IssueLine
-from .masters import _nf, commit, one, rows
-from .numbering import next_number
+from ..shared.db_helpers import _nf, commit, one, rows
+from ..shared.models import Trimmed
+from ..shared.numbering import next_number
+from ..shared.security import CurrentUser, current_user, tenant_id
+from ..shared.stock import move, use_store
+from .issues import IssueLine, PATIENT
+
 
 router = APIRouter(tags=["damage and returns"])
+
 
 Reason = Literal["Expired", "Broken or physically damaged", "Leakage or spillage", "Contaminated or sterility lost",
                  "Storage or cold-chain failure", "Recalled by manufacturer", "Lost or missing", "Others"]

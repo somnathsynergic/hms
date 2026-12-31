@@ -7,13 +7,13 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..security import CurrentUser, current_user, tenant_id
+from ..shared.db_helpers import commit, one, rows
+from ..shared.models import Trimmed
+from ..shared.security import CurrentUser, current_user, tenant_id
 from .admissions import _get, _issued
-from .inventory import Trimmed
-from .masters import commit, one, rows
+
 
 router = APIRouter(prefix="/admissions/{id}/summary", tags=["discharge summary"])
-
 FIELDS = ("diagnosis", "procedure_done", "course", "medicines", "advice", "follow_up")
 REQUIRED = {"diagnosis": "diagnosis", "course": "course in hospital", "advice": "advice"}
 Text = Field(default=None, max_length=10000)

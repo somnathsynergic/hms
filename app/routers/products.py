@@ -3,14 +3,14 @@ import json
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import text
+from pydantic import Field, ValidationError
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..security import CurrentUser, current_user
-from .inventory import Trimmed
-from .masters import _nf, commit, gen, one, rows
+from ..shared.db_helpers import _nf, commit, gen, one, rows
+from ..shared.models import Trimmed
+from ..shared.security import CurrentUser, current_user
+
 
 router = APIRouter(tags=["product masters"])
 
@@ -89,9 +89,13 @@ def _simple_master(path, table, model, prefix, seq, list_sql, parent=None, child
 
 _simple_master("/units", "md_unit", NameIn, "UNT", "seq_unit_code", "SELECT * FROM md_unit ORDER BY name")
 _simple_master("/categories", "md_category", NameIn, "CAT", "seq_category_code", "SELECT * FROM md_category ORDER BY name")
+
+
 _simple_master("/subcategories", "md_subcategory", SubcategoryIn, "SCT", "seq_subcategory_code",
                "SELECT s.*, c.name AS category_name FROM md_subcategory s JOIN md_category c ON c.id=s.category_id ORDER BY c.name, s.name",
                parent=("category_id", "md_category", "Category"), child=("md_product_group", "subcategory_id"))
+
+
 _simple_master("/product-groups", "md_product_group", GroupIn, "GRP", "seq_group_code",
                """SELECT g.*, s.name AS subcategory_name, s.category_id, c.name AS category_name FROM md_product_group g
                   JOIN md_subcategory s ON s.id=g.subcategory_id JOIN md_category c ON c.id=s.category_id ORDER BY c.name, s.name, g.name""",

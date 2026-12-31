@@ -7,12 +7,13 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..pricing import price_line
-from ..security import CurrentUser, current_user, tenant_id
-from ..stockops import move, use_store
-from .inventory import Trimmed
-from .masters import _nf, commit, one, rows
-from .numbering import next_number
+from ..shared.db_helpers import _nf, commit, one, rows
+from ..shared.models import Trimmed
+from ..shared.numbering import next_number
+from ..shared.pricing import price_line
+from ..shared.security import CurrentUser, current_user, tenant_id
+from ..shared.stock import move, use_store
+
 
 router = APIRouter(tags=["inventory"])
 

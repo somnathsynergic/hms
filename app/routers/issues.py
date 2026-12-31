@@ -7,16 +7,18 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..pricing import price_line
-from ..security import CurrentUser, current_user, tenant_id
-from ..stockops import move, use_store
-from .inventory import Trimmed
-from .masters import _nf, commit, one, rows
-from .numbering import next_number
+from ..shared.db_helpers import _nf, commit, one, rows
+from ..shared.models import Trimmed
+from ..shared.numbering import next_number
+from ..shared.pricing import price_line
+from ..shared.security import CurrentUser, current_user, tenant_id
+from ..shared.stock import move, use_store
+
 
 router = APIRouter(tags=["issue"])
-
 PATIENT = "concat_ws(' ', pt.title, pt.first_name, pt.middle_name, pt.last_name) AS patient_name, pt.lsm_patient_id, pt.hospital_uhid, pt.mobile"
+
+
 def _rate(db, t: int, product_id: int, batch_id: int | None, today: date) -> dict:
     """The batch's own rate in force today, else the product's rate without a batch."""
     return one(db, """SELECT sale_rate, discount_percent, gst_inclusive FROM td_sale_rate

@@ -1,34 +1,21 @@
 """Admissions (IPD). One stay of a patient; later charges, orders and issues attach to it."""
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field, model_validator
+from pydantic import model_validator, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..security import CurrentUser, current_user, tenant_id
-from .inventory import Trimmed
-from .masters import _nf, commit, one, rows
-from .numbering import next_number
-from .patients import age_text
+from ..shared.dates import _minute, _not_future, age_text
+from ..shared.db_helpers import _nf, commit, one, rows
+from ..shared.models import Trimmed
+from ..shared.numbering import next_number
+from ..shared.security import CurrentUser, current_user, tenant_id
+
 
 router = APIRouter(prefix="/admissions", tags=["admissions"])
-
-
-def _minute(v: datetime) -> datetime:
-    """Server-local time to the minute, which is what the screens record."""
-    if v.tzinfo:
-        v = v.astimezone().replace(tzinfo=None)
-    return v.replace(second=0, microsecond=0)
-
-
-def _not_future(v: datetime, what: str) -> datetime:
-    v = _minute(v)
-    if v > datetime.now() + timedelta(minutes=5):
-        raise ValueError(f"{what} cannot be in the future")
-    return v
 
 
 class AdmissionIn(Trimmed):
@@ -89,9 +76,12 @@ SQL = """SELECT a.*, concat_ws(' ', p.title, p.first_name, p.middle_name, p.last
   FROM td_admission a JOIN td_patient p ON p.id=a.patient_id JOIN md_employee d ON d.id=a.doctor_id
   JOIN md_employee n ON n.id=a.nurse_id LEFT JOIN md_package k ON k.id=a.package_id WHERE a.tenant_id=:t"""
 
+
 # fields whose changes are logged; the last three decide the bill, so changing them needs a reason
 LOGGED = ("patient_id", "ip_number", "admitted_at", "admission_type", "source", "diagnosis", "doctor_id", "nurse_id",
           "payer_type", "package_id", "approved_limit", "charge_basis")
+
+
 NEEDS_REASON = ("package_id", "approved_limit", "charge_basis")
 
 

@@ -5,13 +5,13 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..security import tenant_id
+from ..shared.db_helpers import one, rows
+from ..shared.security import tenant_id
 from .admissions import _get
 from .issues import PATIENT
-from .masters import one, rows
+
 
 router = APIRouter(tags=["registers"])
-
 SCHEDULE = "p.attributes->>'drug_schedule'"
 
 

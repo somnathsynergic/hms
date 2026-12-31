@@ -3,7 +3,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from .routers.masters import one
+from .db_helpers import one
 
 
 def default_store(db: Session, t: int) -> int:

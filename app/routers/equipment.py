@@ -9,10 +9,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..security import CurrentUser, current_user, tenant_id
-from .admissions import _minute, _not_future, _open
-from .inventory import Trimmed
-from .masters import _nf, commit, one, rows
+from ..shared.dates import _minute, _not_future
+from ..shared.db_helpers import _nf, commit, one, rows
+from ..shared.models import Trimmed
+from ..shared.security import CurrentUser, current_user, tenant_id
+from .admissions import _open
+
 
 router = APIRouter(prefix="/equipment", tags=["equipment"])
 

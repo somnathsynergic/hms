@@ -3,13 +3,14 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field, model_validator
+from pydantic import model_validator, Field
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..security import CurrentUser, current_user, tenant_id
-from .inventory import Trimmed
-from .masters import _nf, commit, one, rows
+from ..shared.db_helpers import _nf, commit, one, rows
+from ..shared.models import Trimmed
+from ..shared.security import CurrentUser, current_user, tenant_id
+
 
 router = APIRouter(tags=["packages and rates"])
 
@@ -64,6 +65,8 @@ SAME = {
     "md_package": "payer_type=:payer_type AND lower(code)=lower(:code)",
     "md_rate": "charge_type=:charge_type AND ward_type IS NOT DISTINCT FROM :ward_type AND lower(coalesce(name,''))=lower(coalesce(:name,''))",
 }
+
+
 STATUS = """CASE WHEN NOT is_active THEN 'Inactive' WHEN effective_from > :today THEN 'Upcoming'
     WHEN effective_to < :today THEN 'Ended' ELSE 'Current' END AS status"""
 

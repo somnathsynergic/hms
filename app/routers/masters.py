@@ -3,38 +3,14 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..security import CurrentUser, current_user, tenant_id
+from ..shared.db_helpers import _nf, commit, gen, one, rows
+from ..shared.security import CurrentUser, current_user, tenant_id
+
 
 router = APIRouter(tags=["masters"])
-
-
-def rows(db, sql, **p):
-    return [dict(r._mapping) for r in db.execute(text(sql), p)]
-
-
-def one(db, sql, **p):
-    r = db.execute(text(sql), p).first()
-    return dict(r._mapping) if r else None
-
-
-def commit(db):
-    try:
-        db.commit()
-    except IntegrityError as e:
-        db.rollback()
-        msg = str(e.orig)
-        if "unique" in msg.lower() or "duplicate" in msg.lower():
-            raise HTTPException(409, "A record with this code / number already exists")
-        raise HTTPException(400, "Invalid reference or value")
-
-
-def gen(prefix: str, seq: str, width: int = 4) -> str:
-    """SQL expression producing the next auto-generated code, e.g. TNT-0002."""
-    return f"'{prefix}-' || lpad(nextval('{seq}')::text, {width}, '0')"
 
 
 # ---------------- Tenant ----------------
@@ -74,10 +50,6 @@ def edit_tenant(id: int, b: TenantIn, db: Session = Depends(get_hms), u: Current
             id=id, u=u.user_id, **b.model_dump())
     commit(db)
     return r or _nf()
-
-
-def _nf():
-    raise HTTPException(404, "Not found")
 
 
 # ---------------- Department ----------------

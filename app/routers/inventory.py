@@ -3,19 +3,17 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..shared.database import get_hms
-from ..security import CurrentUser, current_user
-from .masters import _nf, commit, gen, one, rows
+from ..shared.db_helpers import _nf, commit, gen, one, rows
+from ..shared.models import Trimmed
+from ..shared.security import CurrentUser, current_user
+
 
 router = APIRouter(tags=["inventory masters"])
-
-
-class Trimmed(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
 
 
 def _unique_name(db, table, name, row_id=None):
