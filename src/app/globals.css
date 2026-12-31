@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+  --color-brand-50: #effaf8;
+  --color-brand-100: #d5f2ed;
+  --color-brand-200: #aee5dc;
+  --color-brand-300: #7bd1c6;
+  --color-brand-400: #48b6aa;
+  --color-brand-500: #2a9a90;
+  --color-brand-600: #1f7c76;
+  --color-brand-700: #17635f;
+  --color-brand-800: #124d4a;
+  --color-brand-900: #0d3836;
+  --color-coral: #ff8a6b;
+  --color-ink: #10282b;
+  --color-canvas: #eaf6f4;
+
+  --animate-slide-up: slideUp .55s cubic-bezier(.2,.8,.2,1) both;
+  --animate-fade-in: fadeIn .4s ease both;
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-ping-slow: pingSlow 3.2s cubic-bezier(0,0,.2,1) infinite;
+  --animate-pulse-line: pulseLine 3.5s ease-in-out infinite alternate;
+  --animate-toast-in: toastIn .3s ease both;
+  --animate-rise: rise 14s linear infinite;
+  --animate-twinkle: twinkle 3.4s ease-in-out infinite;
+  --animate-spin-slow: spin 40s linear infinite;
+  --animate-spin-rev: spinRev 55s linear infinite;
+  --animate-drift: drift 16s ease-in-out infinite alternate;
+  --animate-sway: sway 7s ease-in-out infinite;
+  --animate-heartbeat: heartbeat 1.8s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+  --animate-progress: progress 1.2s ease-in-out infinite;
+  --animate-slide-in-right: slideInRight .3s cubic-bezier(.2,.8,.2,1) both;
+}
+@keyframes slideUp { 0% { opacity: 0; transform: translateY(16px) scale(.98); } 100% { opacity: 1; transform: none; } }
+@keyframes fadeIn { 0% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-16px); } }
+@keyframes pingSlow { 0% { opacity: .6; transform: scale(1); } 100% { opacity: 0; transform: scale(2.4); } }
+@keyframes pulseLine { 0% { stroke-dashoffset: 1000; } 100% { stroke-dashoffset: 0; } }
+@keyframes toastIn { 0% { opacity: 0; transform: translateY(-8px) scale(.96); } 100% { opacity: 1; transform: none; } }
+@keyframes rise { 0% { transform: translateY(0) scale(.6); opacity: 0; } 12% { opacity: .75; } 100% { transform: translateY(-115vh) scale(1.15); opacity: 0; } }
+@keyframes twinkle { 0%, 100% { opacity: .12; transform: scale(.7); } 50% { opacity: .95; transform: scale(1.4); } }
+@keyframes spinRev { to { transform: rotate(-1turn); } }
+@keyframes drift { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(50px, -36px) scale(1.12); } 100% { transform: translate(-40px, 30px) scale(.94); } }
+@keyframes sway { 0%, 100% { transform: rotate(-14deg) translateY(0); } 50% { transform: rotate(14deg) translateY(-14px); } }
+@keyframes heartbeat { 0%, 100% { transform: scale(1); } 14% { transform: scale(1.18); } 28% { transform: scale(1); } 42% { transform: scale(1.12); } 70% { transform: scale(1); } }
+@keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+@keyframes progress { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+@keyframes slideInRight { 0% { transform: translateX(40px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+html { color-scheme: light; }
+body { background: var(--color-canvas); color: #1e3033; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+::-webkit-scrollbar { width: 8px; height: 8px; } ::-webkit-scrollbar-thumb { background: #b9d6d2; border-radius: 8px; }
+
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-[13px] font-semibold transition-all duration-200
+    focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer active:scale-[.98]; }
+@utility btn-primary { @apply btn bg-brand-600 text-white shadow-sm hover:bg-brand-700 hover:shadow-md; }
+@utility btn-secondary { @apply btn bg-white text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-brand-50; }
+@utility btn-ghost { @apply btn text-slate-600 hover:bg-brand-50; }
+@utility btn-danger { @apply btn text-red-600 hover:bg-red-50; }
+@utility btn-sm { @apply px-2.5 py-1.5 text-xs; }
+@utility icon-btn { @apply inline-grid size-8 place-items-center rounded-lg bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-200 transition hover:bg-brand-100 cursor-pointer; }
+
+@utility field { @apply block min-w-0; }
+@utility field-label { @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-brand-700; }
+@utility input { @apply block w-full rounded-xl border border-brand-200 bg-brand-50/60 px-3.5 py-2.5 text-sm text-slate-900 transition
+    placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:ring-4 focus:ring-brand-500/15 disabled:bg-slate-50 disabled:border-slate-200 disabled:text-slate-500 outline-none; }
+@utility hint { @apply mt-1 block text-xs text-slate-500; }
+
+@utility card { @apply rounded-2xl bg-white ring-1 ring-brand-100; }
+@utility eyebrow { @apply text-[11px] font-bold uppercase tracking-[.18em] text-ink; }
+@utility page-title { @apply text-3xl font-normal tracking-tight text-ink; }
+
+@utility badge { @apply inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-semibold; }
+@utility badge-green { @apply badge bg-emerald-100 text-emerald-700; }
+@utility badge-red { @apply badge bg-red-100 text-red-700; }
+@utility badge-amber { @apply badge bg-amber-100 text-amber-800; }
+@utility badge-slate { @apply badge bg-slate-100 text-slate-600; }
+@utility badge-blue { @apply badge bg-sky-100 text-sky-700; }
+
+@utility tbl {
+  @apply w-full text-sm;
+  & thead th { @apply bg-brand-100/70 px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-brand-800 whitespace-nowrap; }
+  & tbody td { @apply px-4 py-3.5 border-t border-brand-100 text-slate-700; }
+  & tbody tr { @apply transition-colors; }
+  & tbody tr:hover td { @apply bg-brand-50/70; }
+}
+
+@utility skeleton { @apply rounded-md bg-brand-100/70 animate-shimmer; background-image: linear-gradient(90deg, transparent 0, rgb(255 255 255 / .75) 50%, transparent 100%); background-size: 400px 100%; background-repeat: no-repeat; }
