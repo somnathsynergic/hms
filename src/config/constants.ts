@@ -18,6 +18,7 @@ export const EQUIPMENT_TONE: Record<string, Tone> = { Available: "green", "In us
 export const REQUISITION_TONE: Record<string, Tone> = { Raised: "amber", "Part sent": "amber", Sent: "blue", Received: "green", Rejected: "red", Cancelled: "slate" };
 export const DAMAGE_TONE: Record<string, Tone> = { Approved: "green", Pending: "amber", Rejected: "red" };
 export const COUNT_TONE: Record<string, Tone> = { Approved: "green", Draft: "amber", Cancelled: "slate" };
+export const APPOINTMENT_TONE: Record<string, Tone> = { Booked: "blue", "Checked in": "green", Cancelled: "slate", "No-show": "amber" };
 export const PERIOD_TONE: Record<string, Tone> = { Current: "green", Upcoming: "amber", Ended: "slate", Inactive: "slate" };
 export const STOCK_IN_STATUS: Record<string, { label: string; tone: Tone }> = {
   DRAFT: { label: "Draft", tone: "amber" }, FINAL: { label: "Finalized", tone: "green" }, REVERSED: { label: "Reversed", tone: "red" },
