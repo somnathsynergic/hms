@@ -8,10 +8,11 @@ from ...shared.dates import age_text, now_india
 from ...shared.db_helpers import _nf, commit, one, rows
 from ...shared.numbering import next_number
 from ...shared.opd_audit import log_change
-from ...shared.security import CurrentUser
+from ...shared.security import CurrentUser, opd_rights
 from ..appointment_scheduling.controller import find_doctor
 from ..appointment_scheduling.controller_appointments import CHANGED
 from ..vital_signs import controller as vital_signs
+from . import controller_consultation
 from .models import CheckInIn, VisitCancelIn
 
 
@@ -40,11 +41,18 @@ def queue(on: date, doctor_id: int | None, t: int, db: Session):
     return [_with_age(v) for v in found]
 
 
-def visit(id: int, t: int, db: Session):
-    """One visit with the patient's allergies and the vitals taken."""
+def visit(id: int, t: int, db: Session, auth: Session, u: CurrentUser):
+    """One visit with the patient's allergies and the vitals taken, and the notes for those who may read them."""
     v = _get(db, id, t)
     v.update(one(db, "SELECT known_allergies, allergy_details FROM td_patient WHERE id=:p AND tenant_id=:t", p=v["patient_id"], t=t))
     v["vitals"] = vital_signs.of_visit(db, id)
+    right = opd_rights(auth, u.user_id, t).get("CONSULTATION", {})
+    mine = v["doctor_id"] == controller_consultation.my_doctor(db, u, t)
+    v["mine"] = mine and bool(right.get("add"))
+    # a doctor sees the notes of their own patients only; those who may just view (nurse, manager) see all
+    v["notes_hidden"] = not right.get("view") or (bool(right.get("add")) and not mine)
+    if not v["notes_hidden"]:
+        v.update(controller_consultation.notes(db, id, t))
     return v
 
 
