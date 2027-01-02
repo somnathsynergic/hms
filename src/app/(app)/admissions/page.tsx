@@ -1,8 +1,9 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { BedDouble, ChevronDown, Eye, FileText, LogOut, Receipt, Pencil, Plus } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, plainError } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import PatientSearch from "@/components/PatientSearch";
 import type { Choice } from "@/components/SearchSelect";
@@ -24,7 +25,18 @@ const LABEL: Record<string, string> = {
   nurse_id: "Nurse", payer_type: "Payer", package_id: "Package", approved_limit: "Limit", charge_basis: "Charge basis", status: "Status",
 };
 
+type FromOpd = { visit_no: string; patient_id: number; patient_name: string; lsm_patient_id: string; doctor_id: number; doctor_name: string; diagnosis: string | null; admission: { id: number; ip_number: string; from_this_visit: boolean } | null };
+
 export default function Page() {
+  return <Suspense><Admissions /></Suspense>; // the address is read with useSearchParams
+}
+
+function Admissions() {
+  const router = useRouter();
+  const opdVisit = useSearchParams().get("opd_visit"); // set by "Admit" on the OPD desk
+  const [opd, setOpd] = useState<FromOpd | null>(null);
+  const [notice, setNotice] = useState("");
+  const asked = useRef("");
   const toast = useToast();
   const [rows, setRows] = useState<Data[] | null>(null);
   const [opts, setOpts] = useState<Data>({ doctors: [], nurses: [], packages: [], beds: [] });
@@ -46,17 +58,35 @@ export default function Page() {
   useEffect(() => { load().catch((e) => setErr(e.message)); }, [load]);
 
   const add = () => {
-    setErr(""); setCancel(null); setPatient(null); setAllergy(null);
+    setErr(""); setCancel(null); setPatient(null); setAllergy(null); setOpd(null); setNotice("");
     setModal({ mode: "add", data: { admitted_at: localDateTime(new Date()), admission_type: "Planned", source: "Direct", payer_type: "Direct cash", package_id: "" } });
   };
   const open = async (mode: "edit" | "view", id: number) => {
-    setErr(""); setCancel(null);
+    setErr(""); setCancel(null); setNotice("");
     try {
       const a = await api(`/admissions/${id}`);
       setAllergy(a);
       setModal({ mode, old: a, data: { ...a, admitted_at: localDateTime(new Date(a.admitted_at)), package_id: a.package_id ?? NONE, approved_limit: a.approved_limit == null ? "" : String(Number(a.approved_limit)), charge_basis: a.charge_basis ?? "", change_reason: "" } });
     } catch (x) { setErr((x as Error).message); }
   };
+  /** Admit from OPD: the form with the visit's patient, doctor and diagnosis, or the admission that is already there. */
+  useEffect(() => {
+    if (!opdVisit || asked.current === opdVisit) return;
+    asked.current = opdVisit;
+    api<FromOpd>(`/opd/visits/${opdVisit}/admission`).then(async (v) => {
+      if (v.admission) {
+        await open("view", v.admission.id);
+        setNotice(v.admission.from_this_visit ? `${v.patient_name} was already admitted from this visit (IP ${v.admission.ip_number}).` : `${v.patient_name} already has an open admission (IP ${v.admission.ip_number}), so a new one cannot be made.`);
+        return;
+      }
+      add(); setOpd(v);
+      setModal({ mode: "add", data: { patient_id: v.patient_id, opd_visit_id: Number(opdVisit), doctor_id: v.doctor_id, diagnosis: v.diagnosis ?? "", source: "OPD", admitted_at: localDateTime(new Date()), admission_type: "Planned", payer_type: "Direct cash", package_id: "" } });
+      setAllergy(await api(`/patients/${v.patient_id}`));
+    }).catch((e) => setErr(plainError(e, "The OPD visit could not be opened for admission.")));
+  }, [opdVisit]);
+  /** Closing the form also drops the visit from the address, so a reload does not open it again. */
+  const close = () => { setModal(null); setOpd(null); setNotice(""); if (opdVisit) { asked.current = ""; router.replace("/admissions"); } };
+
   const choosePatient = (c: Choice | null) => {
     setPatient(c); setAllergy(null); set("patient_id", c?.id ?? null);
     if (c) api(`/patients/${c.id}`).then(setAllergy).catch((e) => setErr(e.message));
@@ -88,18 +118,19 @@ export default function Page() {
       doctor_id: Number(d.doctor_id), nurse_id: Number(d.nurse_id), payer_type: d.payer_type, package_id: none ? null : Number(d.package_id),
       approved_limit: none || !d.approved_limit ? null : Number(d.approved_limit), charge_basis: none ? d.charge_basis : null, change_reason: d.change_reason || null,
       bed_id: modal.mode === "add" && d.bed_id ? Number(d.bed_id) : null,
+      opd_visit_id: modal.mode === "add" ? d.opd_visit_id ?? null : null,
     };
     try {
       const saved = await api(modal.mode === "add" ? "/admissions" : `/admissions/${d.id}`, { method: modal.mode === "add" ? "POST" : "PUT", body });
       toast(modal.mode === "add" ? `Admitted: IP ${saved.ip_number}` : "Admission updated");
-      setModal(null); await load();
+      close(); await load();
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
   const doCancel = async () => {
     setErr(""); setBusy(true);
     try {
       await api(`/admissions/${d.id}/cancel`, { method: "POST", body: { reason: cancel } });
-      toast("Admission cancelled"); setModal(null); await load();
+      toast("Admission cancelled"); close(); await load();
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
 
@@ -173,11 +204,15 @@ export default function Page() {
       </TableWrap>
       <Pager {...pager} />
 
-      <Drawer open={!!modal} onClose={() => setModal(null)} as="form" onSubmit={save}
+      <Drawer open={!!modal} onClose={close} as="form" onSubmit={save}
         title={modal?.mode === "add" ? "New admission" : `${ro ? "" : "Edit "}IP ${d.ip_number ?? ""}`} subtitle={modal?.old ? `${modal.old.patient_name} · ${modal.old.lsm_patient_id}` : ""}
-        footer={<><Button variant="secondary" onClick={() => setModal(null)}>{ro ? "Close" : "Cancel"}</Button>{!ro && <Button type="submit" loading={busy}>Save</Button>}</>}>
+        footer={<><Button variant="secondary" onClick={close}>{ro ? "Close" : "Cancel"}</Button>{!ro && <Button type="submit" loading={busy}>Save</Button>}</>}>
         {modal && <>
-          {modal.mode === "add" && <PatientSearch value={patient} onSelect={choosePatient} onError={setErr} />}
+          {notice && <Alert kind="warn">{notice}</Alert>}
+          {modal.mode === "add" && (opd
+            ? <div><div className="field-label">Patient</div><p className="text-sm font-semibold text-ink">{opd.patient_name} · {opd.lsm_patient_id}</p><p className="text-xs text-slate-500">From OPD visit {opd.visit_no} with {opd.doctor_name}</p></div>
+            : <PatientSearch value={patient} onSelect={choosePatient} onError={setErr} />)}
+          {modal.old?.opd_visit_no && <p className="text-sm text-slate-600">Admitted from OPD visit {modal.old.opd_visit_no}</p>}
           {allergy?.known_allergies === "Yes" && <AllergyBanner allergies={allergy.allergy_details} />}
           {allergy?.incomplete_registration && <Alert kind="warn">This patient&apos;s registration is incomplete.</Alert>}
           {modal.old?.status === "Cancelled" && <Alert kind="warn">Cancelled: {modal.old.cancel_reason}</Alert>}

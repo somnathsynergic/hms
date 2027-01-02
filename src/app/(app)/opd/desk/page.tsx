@@ -149,7 +149,7 @@ function Desk() {
             <h3 className="mb-2 text-sm font-semibold text-slate-700">{list[0].doctor_name} · {list.filter((v) => v.status === "Waiting").length} waiting</h3>
             <TableWrap>
               <table className="tbl min-w-[40rem] table-fixed">{/* narrower than this, it scrolls in its box instead of squeezing the name away */}
-                <thead><tr><th className="w-24">Token</th><th>Patient</th><th className="w-28">Booked</th><th className="w-44">Status</th><th className="w-28">Action</th></tr></thead>
+                <thead><tr><th className="w-24">Token</th><th>Patient</th><th className="w-28">Booked</th><th className="w-44">Status</th><th className="w-40">Action</th></tr></thead>
                 <tbody>
                   {list.map((v) => (
                     <tr key={v.id}>
@@ -159,7 +159,9 @@ function Desk() {
                         {v.incomplete_registration && <Badge tone="amber">Incomplete registration</Badge>}</td>
                       <td className="whitespace-nowrap">{v.booked_time ? clock(v.booked_time) : "Walk-in"}</td>
                       <td><Badge tone={VISIT_TONE[v.status]}>{v.status}</Badge>{v.cancel_reason && <div className="mt-1 break-words text-xs text-slate-500">{v.cancel_reason}</div>}</td>
-                      <td>{v.status === "Waiting" && rights?.edit && <Button variant="secondary" size="sm" onClick={() => { setErr(""); setCancelling({ of: v, reason: "" }); }}>Cancel</Button>}</td>
+                      <td>{v.status === "Waiting" && rights?.edit && <Button variant="secondary" size="sm" onClick={() => { setErr(""); setCancelling({ of: v, reason: "" }); }}>Cancel</Button>}
+                        {v.status === "Completed" && (v.ip_number ? <div className="text-xs font-semibold text-slate-600">Admitted<span className="block whitespace-nowrap">{v.ip_number}</span></div>
+                          : rights?.add && <Button variant="secondary" size="sm" aria-label={`Admit ${v.patient_name}`} onClick={() => router.push(`/admissions?opd_visit=${v.id}`)}>Admit</Button>)}</td>
                     </tr>))}
                 </tbody>
               </table>
