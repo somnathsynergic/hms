@@ -37,3 +37,9 @@ export const STATES = ["West Bengal", "Andaman and Nicobar Islands", "Andhra Pra
 export const DISTRICTS: Record<string, string[]> = {
   "West Bengal": ["Alipurduar", "Bankura", "Birbhum", "Cooch Behar", "Dakshin Dinajpur", "Darjeeling", "Hooghly", "Howrah", "Jalpaiguri", "Jhargram", "Kalimpong", "Kolkata", "Malda", "Murshidabad", "Nadia", "North 24 Parganas", "Paschim Bardhaman", "Paschim Medinipur", "Purba Bardhaman", "Purba Medinipur", "Purulia", "South 24 Parganas", "Uttar Dinajpur"],
 };
+
+// ---- OPD menu rights (backend: OPD_SCREENS)
+export type OpdScreen = "DOCTOR_SCHEDULE" | "APPOINTMENTS_DESK" | "VITALS" | "CONSULTATION" | "PRESCRIPTION" | "TEST_ORDERS" | "OPD_ISSUE" | "TEST_LIST";
+export type OpdRights = Partial<Record<OpdScreen, { view: boolean; add: boolean; edit: boolean }>>;
+/** Screen width below which the sidebar is a drawer. Same as Tailwind's `lg`. */
+export const NARROW_SCREEN = "(max-width: 1023px)";

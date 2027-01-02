@@ -28,7 +28,7 @@ export function Tabs({ tabs, value, onChange, className }: { tabs: TabDef[]; val
   }, [value, measure]);
 
   const nudge = (dir: 1 | -1) => scroller.current?.scrollBy({ left: dir * Math.max(200, scroller.current.clientWidth * 0.6), behavior: "smooth" });
-  const arrow = "absolute top-1/2 z-20 grid size-8 -translate-y-1/2 place-items-center rounded-full bg-white text-brand-700 shadow-md ring-1 ring-brand-100 transition hover:scale-110 hover:bg-brand-50";
+  const arrow = "touch pointer-coarse:size-11 absolute top-1/2 z-20 grid size-8 -translate-y-1/2 place-items-center rounded-full bg-white text-brand-700 shadow-md ring-1 ring-brand-100 transition hover:scale-110 hover:bg-brand-50";
 
   return (
     <div className={cn("relative rounded-2xl bg-brand-50 ring-1 ring-brand-100", className)}>
@@ -47,7 +47,7 @@ export function Tabs({ tabs, value, onChange, className }: { tabs: TabDef[]; val
           const on = t.key === value;
           return (
             <button key={t.key} ref={(el) => { refs.current[t.key] = el; }} role="tab" aria-selected={on} type="button" onClick={() => onChange(t.key)}
-              className={cn("relative z-10 flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-[13px] font-medium transition-colors duration-200", on ? "text-brand-800" : "text-brand-800/60 hover:text-brand-800")}>
+              className={cn("touch relative z-10 flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-[13px] font-medium transition-colors duration-200", on ? "text-brand-800" : "text-brand-800/60 hover:text-brand-800")}>
               {t.icon ? <t.icon className={cn("size-4 transition-colors", on ? "text-brand-600" : "text-brand-800/40")} />
                 : <span className={cn("grid size-5 place-items-center rounded-full text-[11px]", on ? "bg-brand-600 text-white" : "bg-brand-100 text-brand-700")}>{i + 1}</span>}
               {t.label}

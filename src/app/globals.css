@@ -88,3 +88,9 @@ body { background: var(--color-canvas); color: #1e3033; font-family: var(--font-
 }
 
 @utility skeleton { @apply rounded-md bg-brand-100/70 animate-shimmer; background-image: linear-gradient(90deg, transparent 0, rgb(255 255 255 / .75) 50%, transparent 100%); background-size: 400px 100%; background-repeat: no-repeat; }
+
+/* Fingers need bigger targets than a mouse: 44 px on touch screens. `touch` marks other things that are tapped. */
+@media (pointer: coarse) {
+  .btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .btn-sm, .input, .icon-btn, .touch { min-height: 44px; }
+  .icon-btn { min-width: 44px; }
+}

@@ -35,7 +35,7 @@ export function Textarea({ className, ...p }: React.ComponentProps<"textarea">) 
 
 export function Checkbox({ label, className, ...p }: React.ComponentProps<"input"> & { label: string }) {
   return (
-    <label className={cn("flex cursor-pointer items-center gap-3 text-sm font-medium text-slate-700", className)}>
+    <label className={cn("touch flex cursor-pointer items-center gap-3 text-sm font-medium text-slate-700", className)}>
       <input type="checkbox" className="size-4 rounded accent-brand-600" {...p} />{label}
     </label>
   );

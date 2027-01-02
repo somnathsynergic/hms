@@ -3,10 +3,12 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { usePathname, useRouter } from "next/navigation";
 import { api, setCsrf, setTenantHeader } from "@/lib/api";
 import { PageLoader } from "@/components/PageLoader";
+import type { OpdRights } from "@/config/constants";
 
-export type Tenant = { id: number; code: string; name: string; is_active: boolean };
+export type Tenant = { id: number; code: string; name: string; is_active: boolean; opd_enabled: boolean };
 type Ctx = {
   user: string; tenant: Tenant | null; tenants: Tenant[];
+  opd: OpdRights; // what the user may do on the OPD screens of this hospital
   selectTenant: (id: number) => void; reloadTenants: () => Promise<void>; logout: () => Promise<void>;
 };
 const AuthCtx = createContext<Ctx>(null as unknown as Ctx);
@@ -18,6 +20,15 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   const [user, setUser] = useState<string | null>(null);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [tenant, setTenant] = useState<Tenant | null>(null);
+
+  const [rights, setRights] = useState<{ of: Tenant; opd: OpdRights } | null>(null);
+  const opd = rights && rights.of === tenant ? rights.opd : {}; // never another hospital's rights
+  useEffect(() => {
+    if (!tenant?.opd_enabled) return;
+    let current = true;
+    api("/auth/rights").then((r) => { if (current) setRights({ of: tenant, opd: r.opd }); }).catch(() => {});
+    return () => { current = false; };
+  }, [tenant]);
 
   const apply = useCallback((list: Tenant[]) => {
     const active = list.filter((t) => t.is_active);
@@ -54,5 +65,5 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     try { await api("/auth/logout", { method: "POST" }); } catch { /* already expired */ }
     setCsrf(""); router.replace("/login");
   };
-  return <AuthCtx.Provider value={{ user, tenant, tenants, selectTenant, reloadTenants, logout }}>{children}</AuthCtx.Provider>;
+  return <AuthCtx.Provider value={{ user, tenant, tenants, opd, selectTenant, reloadTenants, logout }}>{children}</AuthCtx.Provider>;
 }

@@ -25,7 +25,7 @@ export function Popover({ trigger, children, align = "right", className }: {
   );
 }
 
-const menuItem = "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition";
+const menuItem = "touch flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition";
 const plain = "text-slate-700 hover:bg-brand-50";
 
 /** Menu for a table row. It is drawn on the page body, so a scrolling table does not cut it off. */
@@ -56,7 +56,7 @@ export function RowMenu({ label, trigger, children }: { label: string; trigger: 
   return (
     <>
       <button ref={button} type="button" aria-label={label} aria-expanded={open} onClick={toggle}
-        className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-brand-50 px-2.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-200 transition hover:bg-brand-100">{trigger}</button>
+        className="touch inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-brand-50 px-2.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-200 transition hover:bg-brand-100">{trigger}</button>
       {at && createPortal(<div ref={menu} style={at} className="fixed z-40 min-w-56 rounded-2xl bg-white p-1.5 text-left shadow-xl ring-1 ring-brand-100">{children(() => setAt(null))}</div>, document.body)}
     </>
   );

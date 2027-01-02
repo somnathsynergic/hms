@@ -4,14 +4,14 @@ import { usePathname } from "next/navigation";
 import { ChevronRight, Home } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-const LABELS: Record<string, string> = { dashboard: "Dashboard", patients: "Patients", new: "Register", tenants: "Tenant", departments: "Department", wards: "Ward", beds: "Bed", "bed-statuses": "Bed Status", "bed-categories": "Bed Category", "payment-categories": "Payment Category", schemes: "Scheme", "staff-categories": "Staff Category", designations: "Designation", employees: "Employee", profile: "Profile", vendors: "Vendor", manufacturers: "Manufacturer", products: "Product", categories: "Category", subcategories: "Subcategory", "product-groups": "Group", units: "Unit", "stock-in": "Stock In", stock: "Current Stock", "sale-rates": "Item Sale Rate", issues: "Issue Items", damage: "Damage", returns: "Return" };
-const GROUP: Record<string, string> = { patients: "Clinical", tenants: "Masters", departments: "Masters", wards: "Masters", beds: "Masters", "bed-statuses": "Masters", "bed-categories": "Masters", "payment-categories": "Masters", schemes: "Masters", "staff-categories": "HRMS", designations: "HRMS", employees: "HRMS", vendors: "Masters", manufacturers: "Masters", products: "Masters", categories: "Masters", subcategories: "Masters", "product-groups": "Masters", units: "Masters", "stock-in": "Inventory", stock: "Inventory", "sale-rates": "Inventory", issues: "Inventory", damage: "Inventory", returns: "Inventory" };
+const LABELS: Record<string, string> = { dashboard: "Dashboard", patients: "Patients", new: "Register", tenants: "Tenant", departments: "Department", wards: "Ward", beds: "Bed", "bed-statuses": "Bed Status", "bed-categories": "Bed Category", "payment-categories": "Payment Category", schemes: "Scheme", "staff-categories": "Staff Category", designations: "Designation", employees: "Employee", profile: "Profile", vendors: "Vendor", manufacturers: "Manufacturer", products: "Product", categories: "Category", subcategories: "Subcategory", "product-groups": "Group", units: "Unit", opd: "OPD", appointments: "Appointments", desk: "OPD desk", vitals: "Vitals", doctor: "My patients", "doctor-schedule": "Doctor schedule", tests: "Test list", "stock-in": "Stock In", stock: "Current Stock", "sale-rates": "Item Sale Rate", issues: "Issue Items", damage: "Damage", returns: "Return" };
+const GROUP: Record<string, string> = { patients: "Clinical", tenants: "Masters", departments: "Masters", wards: "Masters", beds: "Masters", "bed-statuses": "Masters", "bed-categories": "Masters", "payment-categories": "Masters", schemes: "Masters", "staff-categories": "HRMS", designations: "HRMS", employees: "HRMS", vendors: "Masters", manufacturers: "Masters", products: "Masters", categories: "Masters", subcategories: "Masters", "product-groups": "Masters", units: "Masters", "stock-in": "Inventory", stock: "Inventory", "sale-rates": "Inventory", issues: "Inventory", damage: "Inventory", returns: "Inventory", "doctor-schedule": "OPD", tests: "OPD" };
 
 export function Breadcrumb({ last }: { last?: string }) {
   const parts = usePathname().split("/").filter(Boolean);
   const crumbs: { label: string; href?: string }[] = [];
   if (GROUP[parts[0]]) crumbs.push({ label: GROUP[parts[0]] });
-  parts.forEach((p, i) => crumbs.push({ label: i === parts.length - 1 && last ? last : LABELS[p] ?? p, href: i < parts.length - 1 ? "/" + parts.slice(0, i + 1).join("/") : undefined }));
+  parts.forEach((p, i) => crumbs.push({ label: i === parts.length - 1 && last ? last : LABELS[p] ?? p, href: i < parts.length - 1 && p !== "opd" ? "/" + parts.slice(0, i + 1).join("/") : undefined }));
   return (
     <nav className="flex items-center gap-2 text-[13px] text-slate-500">
       <Link href="/dashboard" className="flex items-center gap-1.5 hover:text-brand-700"><Home className="size-3.5" />Home</Link>
@@ -25,7 +25,7 @@ export function Breadcrumb({ last }: { last?: string }) {
 export function PageHeader({ title, subtitle, eyebrow, crumb, children }: { title: string; subtitle?: string; eyebrow?: string; crumb?: string; children?: React.ReactNode }) {
   return (
     <div className="mb-6">
-      <div className="flex items-center justify-between gap-3"><Breadcrumb last={crumb} /><div className="flex items-center gap-2">{children}</div></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><Breadcrumb last={crumb} /><div className="flex flex-wrap items-center gap-2">{children}</div></div>
       <div className="mt-5">{eyebrow && <div className="eyebrow mb-1">{eyebrow}</div>}<h1 className="page-title">{title}</h1>{subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}</div>
     </div>
   );
@@ -58,11 +58,11 @@ export function Pager({ total, page, size, setPage, setSize }: { total: number; 
   const pages = Math.max(1, Math.ceil(total / size));
   const nums = Array.from({ length: pages }, (_, i) => i + 1).filter((n) => n === 1 || n === pages || Math.abs(n - page) <= 1);
   const from = total ? (page - 1) * size + 1 : 0, to = Math.min(total, page * size);
-  const bx = "grid size-9 place-items-center rounded-lg text-sm transition disabled:opacity-40";
+  const bx = "touch grid size-9 place-items-center rounded-lg text-sm transition disabled:opacity-40";
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-4 text-sm text-slate-500">
       <label className="flex items-center gap-2">Show
-        <select className="rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-slate-700 outline-none" value={size} onChange={(e) => { setSize(Number(e.target.value)); setPage(1); }}>
+        <select className="touch rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-slate-700 outline-none" value={size} onChange={(e) => { setSize(Number(e.target.value)); setPage(1); }}>
           {PAGE_SIZES.map((n) => <option key={n}>{n}</option>)}</select>entries</label>
       <div className="flex items-center gap-1">
         <button className={`${bx} ring-1 ring-brand-100 hover:bg-brand-50`} disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
