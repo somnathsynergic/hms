@@ -1,13 +1,25 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from ...shared.database import get_hms
 from ...shared.security import CurrentUser, current_user, opd_right
-from . import controller
+from . import controller, controller_pharmacy
 from .models import CheckIn, ItemIn, StopIn
 
 
 router = APIRouter(tags=["opd"])
+
+
+@router.get("/opd/prescriptions")
+def for_pharmacy(date: date, t: int = Depends(opd_right("OPD_ISSUE", "view")), db: Session = Depends(get_hms)):
+    return controller_pharmacy.signed_on(date, t, db)
+
+
+@router.get("/opd/prescriptions/{visit_id}")
+def one_for_pharmacy(visit_id: int, t: int = Depends(opd_right("OPD_ISSUE", "view")), db: Session = Depends(get_hms)):
+    return controller_pharmacy.one_signed(visit_id, t, db)
 
 
 # the controller also checks that the user is the visit's own doctor

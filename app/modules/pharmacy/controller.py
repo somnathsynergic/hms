@@ -9,8 +9,9 @@ from ...config import constants
 from ...shared.db_helpers import _nf, commit, one, rows
 from ...shared.numbering import next_number
 from ...shared.pricing import price_line
-from ...shared.security import CurrentUser
+from ...shared.security import CurrentUser, opd_right
 from ...shared.stock import move, use_store
+from ..prescription import controller_pharmacy
 from .models import IssueIn
 from .queries import PATIENT
 
@@ -53,6 +54,7 @@ def issue_products(include_expired: bool, store_id: int | None, t: int, db: Sess
 def list_issues(t: int, db: Session):
     return rows(db, f"""SELECT i.*, {PATIENT},
           (SELECT a.ip_number FROM td_admission a WHERE a.id=i.admission_id) AS ip_number,
+          (SELECT v.visit_no FROM td_opd_visit v WHERE v.id=i.opd_visit_id) AS opd_visit_no,
           (SELECT name FROM md_store WHERE id=i.store_id) AS store_name,
           (SELECT count(*) FROM td_issue_item x WHERE x.issue_id=i.id) AS items_count,
           (SELECT sum(COALESCE(x.net_amount, x.quantity*x.sale_rate)) FROM td_issue_item x WHERE x.issue_id=i.id) AS amount
@@ -60,7 +62,9 @@ def list_issues(t: int, db: Session):
 
 
 def get_issue(id: int, t: int, db: Session):
-    head = one(db, f"""SELECT i.*, {PATIENT}, (SELECT a.ip_number FROM td_admission a WHERE a.id=i.admission_id) AS ip_number FROM td_issue i JOIN td_patient pt ON pt.id=i.patient_id
+    head = one(db, f"""SELECT i.*, {PATIENT}, (SELECT a.ip_number FROM td_admission a WHERE a.id=i.admission_id) AS ip_number,
+          (SELECT v.visit_no FROM td_opd_visit v WHERE v.id=i.opd_visit_id) AS opd_visit_no
+        FROM td_issue i JOIN td_patient pt ON pt.id=i.patient_id
         WHERE i.id=:i AND i.tenant_id=:t""", i=id, t=t) or _nf()
     head["items"] = rows(db, """SELECT x.*, p.name AS product_name, u.name AS unit_name, b.batch_no, b.expiry_date
         FROM td_issue_item x JOIN md_product p ON p.id=x.product_id LEFT JOIN md_unit u ON u.id=p.unit_id
@@ -68,26 +72,32 @@ def get_issue(id: int, t: int, db: Session):
     return head
 
 
-def add_issue(b: IssueIn, t: int, db: Session, u: CurrentUser):
+def add_issue(b: IssueIn, t: int, db: Session, u: CurrentUser, auth: Session):
     """Record the issue and reduce stock in one database transaction: all items or none."""
     patient = one(db, "SELECT incomplete_registration FROM td_patient WHERE id=:i AND tenant_id=:t AND merged_into IS NULL", i=b.patient_id, t=t)
     if not patient:
         raise HTTPException(400, "Select a registered patient of this hospital")
-    # locked, so the stay cannot be discharged while this is being issued
-    stay = one(db, "SELECT id FROM td_admission WHERE tenant_id=:t AND patient_id=:p AND status='Admitted' FOR UPDATE", t=t, p=b.patient_id)
-    # the one exception: a quick registration whose first admission has not been entered yet (never after a discharge)
-    awaited = patient["incomplete_registration"] and not one(
-        db, "SELECT 1 x FROM td_admission WHERE patient_id=:p AND status<>'Cancelled' LIMIT 1", p=b.patient_id)
-    if not stay and not awaited:
-        raise HTTPException(400, "This patient is not admitted. Enter the admission first")
+    stay, awaited, prescriber = None, False, b.prescriber_id
+    if b.opd_visit_id:
+        # an OPD issue belongs to the visit, never to an admission, even if the patient is admitted by now
+        opd_right("OPD_ISSUE", "add")(t, u, auth, db)
+        prescriber = controller_pharmacy.check_issue(db, b.opd_visit_id, b.patient_id, [x.product_id for x in b.items], t)
+    else:
+        # locked, so the stay cannot be discharged while this is being issued
+        stay = one(db, "SELECT id FROM td_admission WHERE tenant_id=:t AND patient_id=:p AND status='Admitted' FOR UPDATE", t=t, p=b.patient_id)
+        # the one exception: a quick registration whose first admission has not been entered yet (never after a discharge)
+        awaited = patient["incomplete_registration"] and not one(
+            db, "SELECT 1 x FROM td_admission WHERE patient_id=:p AND status<>'Cancelled' LIMIT 1", p=b.patient_id)
+        if not stay and not awaited:
+            raise HTTPException(400, "This patient is not admitted. Enter the admission first")
     store = use_store(db, t, b.store_id)
-    for doctor in (b.prescriber_id, b.surgeon_id):
+    for doctor in (None if b.opd_visit_id else b.prescriber_id, b.surgeon_id):
         if doctor and not one(db, """SELECT 1 x FROM md_employee e JOIN md_staff_category c ON c.id=e.staff_category_id
                 WHERE e.id=:i AND e.tenant_id=:t AND e.status='Active' AND c.name='Doctor'""", i=doctor, t=t):
             raise HTTPException(400, "Select an active doctor of this hospital")
-    head = one(db, """INSERT INTO td_issue(tenant_id,store_id,prescriber_id,surgeon_id,issue_no,patient_id,admission_id,awaiting_admission,remarks,created_by)
-        VALUES (:t,:store,:pre,:sur,:no,:p,:a,:w,:r,:u) RETURNING id""", store=store, pre=b.prescriber_id, sur=b.surgeon_id,
-               t=t, no=next_number(db, t, "ISSUE"), p=b.patient_id, a=stay and stay["id"], w=not stay, r=b.remarks or None, u=u.user_id)
+    head = one(db, """INSERT INTO td_issue(tenant_id,store_id,prescriber_id,surgeon_id,issue_no,patient_id,admission_id,awaiting_admission,opd_visit_id,remarks,created_by)
+        VALUES (:t,:store,:pre,:sur,:no,:p,:a,:w,:v,:r,:u) RETURNING id""", v=b.opd_visit_id, store=store, pre=prescriber, sur=b.surgeon_id,
+               t=t, no=next_number(db, t, "ISSUE"), p=b.patient_id, a=stay and stay["id"], w=awaited and not stay, r=b.remarks or None, u=u.user_id)
     today = date.today()
     for n, line in enumerate(b.items, 1):
         product = one(db, "SELECT name, gst_rate, mrp, attributes FROM md_product WHERE id=:p AND is_active", p=line.product_id)
@@ -113,7 +123,7 @@ def add_issue(b: IssueIn, t: int, db: Session, u: CurrentUser):
                 reason = line.batch_reason
                 if len(reason or "") < 3:
                     raise HTTPException(400, f"Item {n}: batch {earlier['batch_no']} of {name} expires first. Use it, or give a reason")
-        if attrs.get("drug_schedule") in constants.CONTROLLED_SCHEDULES and not b.prescriber_id:
+        if attrs.get("drug_schedule") in constants.CONTROLLED_SCHEDULES and not prescriber:
             raise HTTPException(400, f"Item {n}: {name} is a controlled medicine. Select the prescriber")
         implant = bool(attrs.get("implant"))
         serial = (line.serial_no or "").upper() or None

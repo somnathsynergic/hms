@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from ...shared.database import get_hms
+from ...shared.database import get_auth_db, get_hms
 from ...shared.security import CurrentUser, current_user, tenant_id
 from . import controller, controller_registers, controller_returns
 from .models import DamageIn, IssueIn, ReturnIn
@@ -33,9 +33,9 @@ def get_issue(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hm
 
 @issue_router.post("/issues", status_code=201)
 def add_issue(b: IssueIn, t: int = Depends(tenant_id), db: Session = Depends(get_hms),
-              u: CurrentUser = Depends(current_user)):
+              u: CurrentUser = Depends(current_user), auth: Session = Depends(get_auth_db)):
     """Record the issue and reduce stock in one database transaction: all items or none."""
-    return controller.add_issue(b, t, db, u)
+    return controller.add_issue(b, t, db, u, auth)
 
 
 @return_router.get("/damages")

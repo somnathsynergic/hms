@@ -16,6 +16,7 @@ class IssueLine(Trimmed):
 
 class IssueIn(Trimmed):
     patient_id: int
+    opd_visit_id: int | None = None      # issued against a signed OPD prescription, not an admission
     store_id: int | None = None          # where the items come from; main store when empty
     prescriber_id: int | None = None     # needed for Schedule H1, X and narcotic medicines
     surgeon_id: int | None = None        # needed for implants
