@@ -61,6 +61,9 @@ export type VitalKey = (typeof VITALS)[number]["key"];
 
 export const TEST_TYPES = ["Laboratory", "Radiology"] as const; // backend: TEST_TYPES
 export const TEST_ORDER_TONE: Record<string, Tone> = { Ordered: "blue", Cancelled: "slate" };
+export const PRESCRIPTION_ROUTES = ["Oral", "IV", "IM", "SC", "Topical", "Inhalation", "Eye drops", "Ear drops", "Nasal", "Rectal", "Sublingual"] as const; // backend: PRESCRIPTION_ROUTES
+export const FREQUENCIES = ["Once a day", "Twice a day", "Three times a day", "Four times a day", "At bedtime", "When needed", "Single dose now"] as const;
+export const DURATION_DAYS_MAX = 730; // backend: DURATION_DAYS_MAX
 export const CONSULTATION_TEXT_MAX = 4000; // backend: CONSULTATION_TEXT_MAX
 export const DIAGNOSIS_MAX = 1000; // backend: DIAGNOSIS_MAX
 

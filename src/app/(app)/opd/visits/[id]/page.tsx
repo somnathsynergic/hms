@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { Printer } from "lucide-react";
 import { api, ApiError, plainError } from "@/lib/api";
 import { useAuth } from "@/components/AuthProvider";
 import { useToast } from "@/components/Toast";
@@ -9,6 +10,8 @@ import AllergyBanner from "@/components/AllergyBanner";
 import ConfirmModal from "@/components/ConfirmModal";
 import VitalsDone from "@/components/opd/VitalsDone";
 import TestOrders, { type TestOrder } from "@/components/opd/TestOrders";
+import Medicines, { type Item } from "@/components/opd/Medicines";
+import PrescriptionPrint, { type Slip } from "@/components/opd/PrescriptionPrint";
 import { vitalsText, type VitalsEntry } from "@/components/opd/vitalsText";
 import type { Visit } from "@/components/opd/types";
 import { Alert, Badge, Button, InputField, PageHeader, Skeleton, TextareaField } from "@/components/ui";
@@ -21,7 +24,7 @@ type Detail = Visit & {
   visit_date: string; known_allergies: string | null; allergy_details: { allergen: string; reaction?: string | null }[]; vitals: VitalsEntry[];
   mine: boolean; notes_hidden: boolean; nothing_recorded?: boolean; consultation?: Consultation | null;
   addenda?: { id: number; note: string; created_by: string; created_at: string }[];
-  tests?: TestOrder[]; medical_history?: { condition: string; since_year: number | null; remarks: string | null }[]; current_medications?: string | null; smoking_alcohol?: string | null;
+  tests?: TestOrder[]; medicines?: Item[]; slip?: Slip; medical_history?: { condition: string; since_year: number | null; remarks: string | null }[]; current_medications?: string | null; smoking_alcohol?: string | null;
 };
 type Form = { complaint: string; diagnosis: string; advice: string; follow_up_date: string };
 
@@ -45,6 +48,7 @@ function ConsultationScreen({ id }: { id: number }) {
   const [busy, setBusy] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [picked, setPicked] = useState(false); // a test is chosen but not ordered yet
+  const [typing, setTyping] = useState(false); // a medicine line is filled in but not added yet
 
   const load = useCallback(() => api<Detail>(`/opd/visits/${id}`).then((d) => {
     setV(d); setForm(formOf(d.consultation)); setSaved({ form: formOf(d.consultation), at: d.consultation?.updated_at ?? null }); setLoadErr(""); setErr("");
@@ -52,7 +56,7 @@ function ConsultationScreen({ id }: { id: number }) {
   useEffect(() => { load(); }, [load]);
 
   const dirty = JSON.stringify(form) !== JSON.stringify(saved.form);
-  const leaving = useLeaveWarning(dirty || picked || !!note.trim());
+  const leaving = useLeaveWarning(dirty || picked || typing || !!note.trim());
 
   const writing = !!v?.mine && v.status === "In consultation" && !!rights?.edit;
   const body = () => ({ ...form, follow_up_date: form.follow_up_date || null, updated_at: saved.at });
@@ -75,6 +79,7 @@ function ConsultationScreen({ id }: { id: number }) {
   const askToSign = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.complaint.trim() || !form.diagnosis.trim()) { setFieldErr(true); setErr("Enter the complaint and the diagnosis before signing."); return; }
+    if (typing) { setErr("A medicine is filled in but not added. Press Add medicine, or Clear."); return; }
     if (picked) { setErr("A test is chosen but not ordered. Press Order test, or clear it."); return; }
     setErr(""); setConfirm(true);
   };
@@ -103,6 +108,9 @@ function ConsultationScreen({ id }: { id: number }) {
   const testsChanged = (tests: TestOrder[]) => { setErr(""); setV((x) => x && { ...x, tests, nothing_recorded: x.nothing_recorded && !tests.length }); };
   const tests = v.tests && <TestOrders visitId={id} patient={v.patient_name} orders={v.tests} canOrder={writing} onChange={testsChanged} onPicked={setPicked} />;
 
+  const medicinesChanged = (medicines: Item[]) => { setErr(""); setV((x) => x && { ...x, medicines, nothing_recorded: x.nothing_recorded && !medicines.length }); };
+  const medicines = v.medicines && <Medicines visitId={id} patient={v.patient_name} items={v.medicines} writing={writing} signed={v.mine && v.status === "Completed"} onChange={medicinesChanged} onStarted={setTyping} />;
+
   const readings = v.vitals.filter((x) => !x.is_cancelled);
   const text = (key: "complaint" | "diagnosis" | "advice", label: string, max: number, req?: boolean) => (
     <TextareaField label={label} req={req} rows={key === "diagnosis" ? 2 : 4} maxLength={max} autoFocus={key === "complaint"} required={false}
@@ -113,9 +121,14 @@ function ConsultationScreen({ id }: { id: number }) {
   );
   const c = v.consultation;
 
+  const signed = !!c?.signed_at;
   return (
     <div>
+      {signed && v.slip && <PrescriptionPrint slip={v.slip} visit={v} vitals={readings.at(-1)} consultation={c!} medicines={v.medicines ?? []} tests={v.tests ?? []} />}
+      {!signed && <p className="hidden print:block">This prescription is not signed, so it cannot be printed.</p>}
+      <div className="print:hidden">
       <PageHeader title="Consultation" eyebrow="OPD" crumb={v.visit_no}>
+        {signed && v.medicines && <Button variant="secondary" icon={Printer} onClick={() => window.print()}>Print prescription</Button>}
         <Link href="/opd/doctor" className="btn-secondary">My patients</Link>
       </PageHeader>
 
@@ -146,6 +159,7 @@ function ConsultationScreen({ id }: { id: number }) {
                 {text("diagnosis", "Diagnosis", DIAGNOSIS_MAX, true)}
                 {text("advice", "Advice", CONSULTATION_TEXT_MAX)}
                 <InputField label="Follow-up date" type="date" className="max-w-56" min={v.visit_date} value={form.follow_up_date} onChange={(e) => setForm((f) => ({ ...f, follow_up_date: e.target.value }))} />
+                {medicines}
                 {tests}
                 {err && <Alert>{err} {err.includes("someone else") && <button type="button" className="touch ml-2 font-semibold underline" onClick={load}>Drop mine and load the saved version</button>}</Alert>}
                 <div className="flex flex-wrap items-center gap-3 border-t border-brand-100 pt-4">
@@ -162,6 +176,7 @@ function ConsultationScreen({ id }: { id: number }) {
               {shownText("Advice", c.advice)}
               {shownText("Follow-up date", c.follow_up_date && dmy(c.follow_up_date))}
             </div>}
+            {!writing && (!!v.medicines?.length || !!c) && medicines}
             {!writing && (!!v.tests?.length || !!c) && tests}
 
             {!!v.addenda?.length && <section aria-label="Added notes">
@@ -200,6 +215,7 @@ function ConsultationScreen({ id }: { id: number }) {
       <ConfirmModal open={leaving.asking} onClose={leaving.stay} onConfirm={leaving.leave} title="Leave without saving?" confirmLabel="Leave" cancelLabel="Stay here" danger>
         What you typed for {v.patient_name} has not been saved.
       </ConfirmModal>
+      </div>
     </div>
   );
 }
