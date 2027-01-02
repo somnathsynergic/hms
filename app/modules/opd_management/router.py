@@ -27,6 +27,12 @@ def visit(id: int, t: int = Depends(opd_right(("VITALS", "CONSULTATION"), "view"
     return controller.visit(id, t, db, auth, u)
 
 
+# the desk's right, because the desk admits; it gets the diagnosis and nothing else of the consultation
+@router.get("/visits/{id}/admission")
+def for_admission(id: int, t: int = Depends(opd_right("APPOINTMENTS_DESK", "add")), db: Session = Depends(get_hms)):
+    return controller.for_admission(id, t, db)
+
+
 @router.post("/visits", status_code=201)
 def check_in(b: CheckInIn, t: int = Depends(opd_right("APPOINTMENTS_DESK", "add")), db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
     return controller.check_in(b, t, db, u)

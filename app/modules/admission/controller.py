@@ -65,6 +65,8 @@ def list_admissions(patient_id: int | None, t: int, db: Session):
 
 def get_admission(id: int, t: int, db: Session):
     a = _get(db, id, t)
+    v = one(db, "SELECT visit_no FROM td_opd_visit WHERE id=:i AND tenant_id=:t", i=a["opd_visit_id"], t=t)
+    a["opd_visit_no"] = v["visit_no"] if v else None
     a["beds"] = rows(db, """SELECT h.id, h.from_at, h.to_at, h.created_by, b.bed_no, w.name AS ward_name FROM td_bed_history h
         JOIN md_bed b ON b.id=h.bed_id JOIN md_ward w ON w.id=b.ward_id WHERE h.admission_id=:i ORDER BY h.from_at, h.id""", i=id)
     a["history"] = rows(db, "SELECT * FROM td_admission_audit WHERE admission_id=:i ORDER BY id DESC", i=id)
@@ -87,7 +89,7 @@ def _values(db, b: AdmissionIn, t: int, old: dict | None) -> dict:
     if open_:
         raise HTTPException(409, f"This patient already has an open admission (IP {open_['ip_number']})")
 
-    d = b.model_dump(exclude={"change_reason", "bed_id"})
+    d = b.model_dump(exclude={"change_reason", "bed_id", "opd_visit_id"})
     d["package_amount"] = None
     if b.package_id:
         if b.package_id == old.get("package_id") and b.payer_type == old.get("payer_type"):
@@ -115,8 +117,24 @@ def _values(db, b: AdmissionIn, t: int, old: dict | None) -> dict:
     return d
 
 
+def _check_visit(db, visit_id: int, patient_id: int, t: int):
+    """The OPD visit an admission comes from: this patient's, signed, and not admitted from before."""
+    v = one(db, "SELECT patient_id, status FROM td_opd_visit WHERE id=:i AND tenant_id=:t FOR UPDATE", i=visit_id, t=t)
+    if not v or v["patient_id"] != patient_id:
+        raise HTTPException(400, "This OPD visit is not a visit of this patient")
+    if v["status"] != "Completed":
+        raise HTTPException(400, "A patient can be admitted from a visit only after the doctor signs it")
+    used = one(db, "SELECT ip_number FROM td_admission WHERE opd_visit_id=:v AND status<>'Cancelled'", v=visit_id)
+    if used:
+        raise HTTPException(409, f"The patient was already admitted from this visit (IP {used['ip_number']})")
+
+
 def admit(b: AdmissionIn, t: int, db: Session, u: CurrentUser):
+    if b.opd_visit_id:
+        _check_visit(db, b.opd_visit_id, b.patient_id, t)
     d = _values(db, b, t, None)
+    if b.opd_visit_id:
+        d["opd_visit_id"] = b.opd_visit_id
     cols = ",".join(d)
     values = ",".join(f":{k}" for k in d)
     new_id = one(db, f"INSERT INTO td_admission(tenant_id,{cols},created_by,updated_by) VALUES (:t,{values},:u,:u) RETURNING id",

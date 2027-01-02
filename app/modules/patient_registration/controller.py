@@ -11,6 +11,7 @@ from ...config import constants
 from ...shared.dates import age_text
 from ...shared.db_helpers import _nf, commit, one, rows
 from ...shared.security import CurrentUser
+from ..opd_management import controller_merge as opd_merge
 from .models import MergeIn, PatientIn, QuickIn
 
 
@@ -172,12 +173,13 @@ def update(id: int, b: PatientIn, t: int, db: Session, u: CurrentUser):
 
 
 def merge(id: int, m: MergeIn, t: int, db: Session, u: CurrentUser):
-    """Merge duplicate (m.duplicate_id) INTO surviving patient (id). Admissions move to the surviving record."""
+    """Merge duplicate (m.duplicate_id) INTO surviving patient (id). Admissions, issues, bookings and OPD visits move to the surviving record."""
     if id == m.duplicate_id:
         raise HTTPException(400, "Cannot merge a patient into itself")
     full(db, id, t); full(db, m.duplicate_id, t)
     if one(db, "SELECT count(*) c FROM td_admission WHERE patient_id IN (:a,:b) AND status='Admitted'", a=id, b=m.duplicate_id)["c"] > 1:
         raise HTTPException(409, "Both records have an open admission. Cancel one before merging")
+    opd_merge.move_records(db, id, m.duplicate_id, u)
     db.execute(text("UPDATE td_admission SET patient_id=:s WHERE patient_id=:d"), dict(s=id, d=m.duplicate_id))
     db.execute(text("UPDATE td_issue SET patient_id=:s WHERE patient_id=:d"), dict(s=id, d=m.duplicate_id))
     db.execute(text("UPDATE td_patient SET merged_into=:s, patient_status='Merged', modified_by=:u, modified_at=now() WHERE id=:d"),

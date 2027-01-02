@@ -23,6 +23,7 @@ class AdmissionIn(Trimmed):
     charge_basis: Literal[constants.CHARGE_BASES] | None = None
     change_reason: str | None = Field(default=None, max_length=500)
     bed_id: int | None = None          # first bed, only when admitting; later moves go through /bed
+    opd_visit_id: int | None = None    # the OPD visit admitted from, only when admitting
 
     @model_validator(mode="after")
     def _check(self):

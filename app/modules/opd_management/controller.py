@@ -22,7 +22,8 @@ VISIT_SQL = """SELECT v.id, v.visit_no, v.visit_date, v.token_no, v.status, v.ca
         v.appointment_id, a.start_time AS booked_time, e.title || ' ' || e.full_name AS doctor_name,
         concat_ws(' ', p.title, p.first_name, p.middle_name, p.last_name) AS patient_name, p.lsm_patient_id, p.hospital_uhid, p.mobile, p.gender,
         p.date_of_birth, p.incomplete_registration,
-        EXISTS(SELECT 1 FROM td_vitals s WHERE s.visit_id=v.id AND NOT s.is_cancelled) AS vitals_done
+        EXISTS(SELECT 1 FROM td_vitals s WHERE s.visit_id=v.id AND NOT s.is_cancelled) AS vitals_done,
+        (SELECT x.ip_number FROM td_admission x WHERE x.opd_visit_id=v.id AND x.status<>'Cancelled') AS ip_number
     FROM td_opd_visit v JOIN td_patient p ON p.id=v.patient_id JOIN md_employee e ON e.id=v.doctor_id
     LEFT JOIN td_appointment a ON a.id=v.appointment_id WHERE v.tenant_id=:t"""
 
@@ -62,6 +63,20 @@ def visit(id: int, t: int, db: Session, auth: Session, u: CurrentUser):
             v["medicines"] = controller_checks.of_visit(db, id)
         v["slip"] = _slip(db, v["doctor_id"], t)
     return v
+
+
+def for_admission(id: int, t: int, db: Session):
+    """What the admission form is filled with. The diagnosis is the only part of the consultation given out here."""
+    v = _get(db, id, t)
+    if v["status"] != "Completed":
+        raise HTTPException(409, "A patient can be admitted from a visit only after the doctor signs it")
+    c = one(db, "SELECT diagnosis FROM td_opd_consultation WHERE visit_id=:v", v=id)
+    # an admission already made from this visit, or else the one the patient is in now
+    a = one(db, """SELECT id, ip_number, opd_visit_id IS NOT DISTINCT FROM :v AS from_this_visit FROM td_admission
+        WHERE tenant_id=:t AND status<>'Cancelled' AND (opd_visit_id=:v OR (patient_id=:p AND status='Admitted'))
+        ORDER BY opd_visit_id IS NOT DISTINCT FROM :v DESC LIMIT 1""", v=id, t=t, p=v["patient_id"])
+    return {**{k: v[k] for k in ("visit_no", "patient_id", "patient_name", "lsm_patient_id", "doctor_id", "doctor_name")},
+            "diagnosis": c["diagnosis"] if c else None, "admission": a}
 
 
 def _slip(db, doctor_id: int, t: int) -> dict:
