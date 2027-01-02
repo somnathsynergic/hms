@@ -85,3 +85,33 @@ def tenant_id(x_tenant_id: int | None = Header(default=None), hms: Session = Dep
     if not hms.execute(text("SELECT 1 FROM md_tenant WHERE id=:i AND is_active"), dict(i=x_tenant_id)).first():
         raise HTTPException(400, "Unknown or inactive tenant")
     return x_tenant_id
+
+
+# ---- OPD menu rights. A role is given for one hospital: td_user_roles.tenant_id holds that hospital's id.
+
+def opd_enabled(hms: Session, t: int) -> bool:
+    return bool(hms.execute(text("SELECT opd_enabled FROM md_tenant WHERE id=:i"), dict(i=t)).scalar())
+
+
+def opd_rights(auth: Session, user_id: str, t: int) -> dict[str, dict[str, bool]]:
+    """What the user's roles at this hospital allow on each OPD screen."""
+    found = auth.execute(text("""SELECT p.submenu, bool_or(p.can_view) AS "view", bool_or(p.can_add) AS "add", bool_or(p.can_edit) AS "edit"
+        FROM td_user_roles ur JOIN td_user u ON u.id=ur.user_id JOIN md_roles r ON r.id=ur.role_id AND r.is_active
+        JOIN md_role_permissions p ON p.role_id=r.id
+        WHERE u.user_id=:u AND ur.tenant_id=:t AND p.menu=:m GROUP BY p.submenu"""), dict(u=user_id, t=str(t), m=constants.OPD_MENU))
+    return {r.submenu: {"view": r.view, "add": r.add, "edit": r.edit} for r in found}
+
+
+def opd_right(screen: str, action: str):
+    """Dependency for an OPD endpoint, used in place of tenant_id: OPD is on here and the user may do this."""
+    assert screen in constants.OPD_SCREENS and action in ("view", "add", "edit")
+
+    def check(t: int = Depends(tenant_id), u: CurrentUser = Depends(current_user),
+              auth: Session = Depends(get_auth_db), hms: Session = Depends(get_hms)) -> int:
+        if not opd_enabled(hms, t):
+            raise HTTPException(403, "OPD is not switched on for this hospital")
+        if not opd_rights(auth, u.user_id, t).get(screen, {}).get(action):
+            raise HTTPException(403, "You do not have the right to do this")
+        return t
+
+    return check

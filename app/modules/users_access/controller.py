@@ -41,6 +41,12 @@ def me(user: sec.CurrentUser):
     return {"user_id": user.user_id, "roles": user.roles, "csrf_token": user.csrf}
 
 
+def rights(t: int, user: sec.CurrentUser, db: Session, hms: Session):
+    """For the menu of the chosen hospital. The endpoints check again themselves."""
+    on = sec.opd_enabled(hms, t)
+    return {"opd_enabled": on, "opd": sec.opd_rights(db, user.user_id, t) if on else {}}
+
+
 def profile(user: sec.CurrentUser, db: Session):
     u = db.execute(text("""SELECT u.user_id, u.usertype, u.user_status, u.usermode, u.work_mode, u.created_at,
         e.first_name, e.middle_name, e.last_name, e.gender, e.date_of_birth, e.date_of_joining, e.personal_email, e.mobile_number, e.blood_group,
