@@ -2,6 +2,7 @@
 from sqlalchemy.orm import Session
 
 from ...shared.db_helpers import _nf, commit, gen, one, rows
+from ...shared.numbering import _series
 from ...shared.security import CurrentUser
 from .models import DeptIn, TenantIn
 
@@ -14,20 +15,28 @@ def get_tenant(id: int, db: Session, _: CurrentUser = None):
     return one(db, "SELECT * FROM md_tenant WHERE id=:i", i=id) or _nf()
 
 
+def _opd_series(db, tenant: dict):
+    """A hospital with OPD on has its "OPD visit" number series from the start, so the prefix can be set."""
+    if tenant["opd_enabled"]:
+        _series(db, tenant["id"], "OPD_VISIT")
+
+
 def add_tenant(b: TenantIn, db: Session, u: CurrentUser):
-    r = one(db, """INSERT INTO md_tenant(code,name,tenant_type,address,phone,email,is_active,issues_ip_number,created_by,updated_by)
-        VALUES (""" + gen("TNT", "seq_tenant_code") + """,:name,:tenant_type,:address,:phone,:email,:is_active,:issues_ip_number,:u,:u) RETURNING *""",
+    r = one(db, """INSERT INTO md_tenant(code,name,tenant_type,address,phone,email,is_active,issues_ip_number,opd_enabled,created_by,updated_by)
+        VALUES (""" + gen("TNT", "seq_tenant_code") + """,:name,:tenant_type,:address,:phone,:email,:is_active,:issues_ip_number,:opd_enabled,:u,:u) RETURNING *""",
             u=u.user_id, **b.model_dump())
+    _opd_series(db, r)
     commit(db)
     return r
 
 
 def edit_tenant(id: int, b: TenantIn, db: Session, u: CurrentUser):
     r = one(db, """UPDATE md_tenant SET name=:name,tenant_type=:tenant_type,address=:address,
-        phone=:phone,email=:email,is_active=:is_active,issues_ip_number=:issues_ip_number,updated_by=:u,updated_at=now() WHERE id=:id RETURNING *""",
+        phone=:phone,email=:email,is_active=:is_active,issues_ip_number=:issues_ip_number,opd_enabled=:opd_enabled,updated_by=:u,updated_at=now() WHERE id=:id RETURNING *""",
             id=id, u=u.user_id, **b.model_dump())
+    _opd_series(db, r or _nf())
     commit(db)
-    return r or _nf()
+    return r
 
 
 def list_depts(t: int, db: Session):

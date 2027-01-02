@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ...config import constants
 from ...shared.db_helpers import _nf, commit, one
 from ...shared.numbering import _format, _series, fin_year
-from ...shared.security import CurrentUser
+from ...shared.security import CurrentUser, opd_enabled
 from .models import SeriesIn
 
 
@@ -20,7 +20,8 @@ def _view(db, s: dict) -> dict:
 
 
 def list_series(t: int, db: Session):
-    data = [_view(db, _series(db, t, d)) for d in constants.DOC_TYPES]
+    opd = opd_enabled(db, t)
+    data = [_view(db, _series(db, t, d)) for d in constants.DOC_TYPES if opd or d != "OPD_VISIT"]
     commit(db)
     return data
 

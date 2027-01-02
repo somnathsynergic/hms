@@ -700,3 +700,231 @@ CREATE TABLE IF NOT EXISTS td_equipment_use (
   rate_amount NUMERIC(14,2), rate_unit VARCHAR(15),
   created_by VARCHAR(100), created_at TIMESTAMPTZ NOT NULL DEFAULT now(), stopped_by VARCHAR(100));
 CREATE UNIQUE INDEX IF NOT EXISTS uq_equipment_one_use ON td_equipment_use (equipment_id) WHERE stopped_at IS NULL;
+
+-- ===== OPD flow =====
+
+-- 5.1 Hospital switch (ADM-2)
+ALTER TABLE md_tenant ADD COLUMN IF NOT EXISTS opd_enabled boolean NOT NULL DEFAULT false;
+
+-- 5.2 Doctors and staff (STF-1, USR-3)
+ALTER TABLE md_employee ADD COLUMN IF NOT EXISTS department_id integer REFERENCES md_department(id);
+ALTER TABLE md_employee ADD COLUMN IF NOT EXISTS specialty varchar(100);
+-- Holds usr.td_user.user_id. No foreign key: schema.sql does not create the usr schema.
+ALTER TABLE md_employee ADD COLUMN IF NOT EXISTS login_user_id varchar(50);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_employee_login ON md_employee (tenant_id, login_user_id);
+
+-- 5.3 Doctor schedule: days, times and slots (OPD-1)
+CREATE TABLE IF NOT EXISTS md_doctor_schedule (
+    id serial PRIMARY KEY,
+    tenant_id integer NOT NULL REFERENCES md_tenant(id),
+    doctor_id integer NOT NULL REFERENCES md_employee(id),
+    weekday smallint NOT NULL CHECK (weekday BETWEEN 1 AND 7),   -- 1 = Monday, 7 = Sunday
+    start_time time NOT NULL,
+    end_time time NOT NULL,
+    slot_minutes smallint NOT NULL CHECK (slot_minutes BETWEEN 5 AND 120),
+    is_active boolean NOT NULL DEFAULT true,
+    created_by varchar(100),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_by varchar(100),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (end_time > start_time)
+);
+CREATE INDEX IF NOT EXISTS ix_doctor_schedule ON md_doctor_schedule (tenant_id, doctor_id, weekday);
+
+-- 5.4 Appointments (OPD-1)
+CREATE TABLE IF NOT EXISTS td_appointment (
+    id serial PRIMARY KEY,
+    tenant_id integer NOT NULL REFERENCES md_tenant(id),
+    patient_id integer NOT NULL REFERENCES td_patient(id),
+    doctor_id integer NOT NULL REFERENCES md_employee(id),
+    appointment_date date NOT NULL,
+    start_time time NOT NULL,
+    end_time time NOT NULL,
+    status varchar(12) NOT NULL DEFAULT 'Booked'
+        CHECK (status IN ('Booked', 'Checked in', 'Cancelled', 'No-show')),
+    cancel_reason varchar(300),
+    created_by varchar(100),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_by varchar(100),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (end_time > start_time),
+    CHECK (status <> 'Cancelled' OR cancel_reason IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_appointment_slot
+    ON td_appointment (doctor_id, appointment_date, start_time) WHERE status IN ('Booked', 'Checked in');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_appointment_patient_day
+    ON td_appointment (patient_id, doctor_id, appointment_date) WHERE status = 'Booked';
+CREATE INDEX IF NOT EXISTS ix_appointment_day ON td_appointment (tenant_id, appointment_date, doctor_id);
+
+-- 5.5 OPD visit and queue (OPD-2)
+CREATE TABLE IF NOT EXISTS td_opd_token_counter (
+    doctor_id integer NOT NULL REFERENCES md_employee(id),
+    visit_date date NOT NULL,
+    last_no integer NOT NULL,
+    PRIMARY KEY (doctor_id, visit_date)
+);
+
+CREATE TABLE IF NOT EXISTS td_opd_visit (
+    id serial PRIMARY KEY,
+    tenant_id integer NOT NULL REFERENCES md_tenant(id),
+    visit_no varchar(30) NOT NULL,
+    visit_date date NOT NULL,
+    patient_id integer NOT NULL REFERENCES td_patient(id),
+    doctor_id integer NOT NULL REFERENCES md_employee(id),
+    appointment_id integer REFERENCES td_appointment(id),        -- empty = walk-in
+    token_no integer NOT NULL,
+    arrived_at timestamptz NOT NULL,                             -- actual time; created_at is the entry time
+    status varchar(16) NOT NULL DEFAULT 'Waiting'
+        CHECK (status IN ('Waiting', 'In consultation', 'Completed', 'Cancelled')),
+    cancel_reason varchar(300),
+    created_by varchar(100),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_by varchar(100),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, visit_no),
+    UNIQUE (doctor_id, visit_date, token_no),
+    CHECK (status <> 'Cancelled' OR cancel_reason IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_opd_visit_open
+    ON td_opd_visit (patient_id, doctor_id, visit_date) WHERE status IN ('Waiting', 'In consultation');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_opd_visit_appointment
+    ON td_opd_visit (appointment_id) WHERE status <> 'Cancelled';
+CREATE INDEX IF NOT EXISTS ix_opd_visit_day ON td_opd_visit (tenant_id, visit_date, doctor_id);
+CREATE INDEX IF NOT EXISTS ix_opd_visit_patient ON td_opd_visit (patient_id);
+
+-- Change log for appointments and visits, same pattern as td_admission_audit (AUD-1)
+CREATE TABLE IF NOT EXISTS td_opd_audit (
+    id serial PRIMARY KEY,
+    appointment_id integer REFERENCES td_appointment(id),
+    visit_id integer REFERENCES td_opd_visit(id),
+    field varchar(50) NOT NULL,
+    old_value text,
+    new_value text,
+    reason text,
+    changed_by varchar(100),
+    changed_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (num_nonnulls(appointment_id, visit_id) = 1)
+);
+CREATE INDEX IF NOT EXISTS ix_opd_audit_visit ON td_opd_audit (visit_id);
+CREATE INDEX IF NOT EXISTS ix_opd_audit_appointment ON td_opd_audit (appointment_id);
+
+-- 5.6 Vitals (VIT-1). The limits only stop typing errors. They are not clinical limits.
+CREATE TABLE IF NOT EXISTS td_vitals (
+    id serial PRIMARY KEY,
+    tenant_id integer NOT NULL REFERENCES md_tenant(id),
+    visit_id integer NOT NULL REFERENCES td_opd_visit(id),
+    recorded_at timestamptz NOT NULL,
+    pulse smallint CHECK (pulse BETWEEN 0 AND 350),
+    bp_systolic smallint CHECK (bp_systolic BETWEEN 0 AND 350),
+    bp_diastolic smallint CHECK (bp_diastolic BETWEEN 0 AND 250),
+    temperature_f numeric(4,1) CHECK (temperature_f BETWEEN 70 AND 115),
+    respiration smallint CHECK (respiration BETWEEN 0 AND 120),
+    spo2 smallint CHECK (spo2 BETWEEN 0 AND 100),
+    pain_score smallint CHECK (pain_score BETWEEN 0 AND 10),
+    blood_sugar smallint CHECK (blood_sugar BETWEEN 0 AND 1500),  -- mg/dL
+    is_cancelled boolean NOT NULL DEFAULT false,
+    cancel_reason varchar(300),
+    created_by varchar(100),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_by varchar(100),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (num_nonnulls(pulse, bp_systolic, bp_diastolic, temperature_f, respiration, spo2,
+                        pain_score, blood_sugar) > 0),
+    CHECK ((bp_systolic IS NULL) = (bp_diastolic IS NULL)),
+    CHECK (bp_systolic >= bp_diastolic),
+    CHECK (NOT is_cancelled OR cancel_reason IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS ix_vitals_visit ON td_vitals (visit_id);
+
+-- 5.7 Consultation (OPD-3)
+CREATE TABLE IF NOT EXISTS td_opd_consultation (
+    visit_id integer PRIMARY KEY REFERENCES td_opd_visit(id),
+    complaint text,
+    diagnosis text,
+    advice text,
+    follow_up_date date,
+    signed_by integer REFERENCES md_employee(id),
+    signed_at timestamptz,
+    created_by varchar(100),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_by varchar(100),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK ((signed_by IS NULL) = (signed_at IS NULL)),
+    CHECK (signed_at IS NULL OR (complaint IS NOT NULL AND diagnosis IS NOT NULL))
+);
+
+-- Notes added after signing (BR-17)
+CREATE TABLE IF NOT EXISTS td_opd_addendum (
+    id serial PRIMARY KEY,
+    visit_id integer NOT NULL REFERENCES td_opd_visit(id),
+    note text NOT NULL,
+    created_by varchar(100),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_opd_addendum ON td_opd_addendum (visit_id);
+
+-- 5.8 Prescription (RX-1 to RX-3)
+CREATE TABLE IF NOT EXISTS td_prescription_item (
+    id serial PRIMARY KEY,
+    tenant_id integer NOT NULL REFERENCES md_tenant(id),
+    visit_id integer NOT NULL REFERENCES td_opd_visit(id),
+    product_id integer NOT NULL REFERENCES md_product(id),
+    dose varchar(50) NOT NULL,
+    route varchar(30) NOT NULL,
+    frequency varchar(50) NOT NULL,
+    duration_days smallint CHECK (duration_days > 0),
+    instructions varchar(300),
+    warning_reason varchar(300),                                 -- why the doctor continued after a warning (RX-2)
+    status varchar(10) NOT NULL DEFAULT 'Active' CHECK (status IN ('Active', 'Completed', 'Stopped')),
+    stop_reason varchar(300),
+    created_by varchar(100),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_by varchar(100),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (status <> 'Stopped' OR stop_reason IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS ix_prescription_visit ON td_prescription_item (visit_id);
+
+-- 5.9 Test list and orders (LAB-1, RAD-1). Ordering only.
+CREATE SEQUENCE IF NOT EXISTS seq_test_code;
+CREATE TABLE IF NOT EXISTS md_test (
+    id serial PRIMARY KEY,
+    tenant_id integer NOT NULL REFERENCES md_tenant(id),
+    code varchar(30) NOT NULL,
+    name varchar(200) NOT NULL,
+    test_type varchar(12) NOT NULL CHECK (test_type IN ('Laboratory', 'Radiology')),
+    is_active boolean NOT NULL DEFAULT true,
+    created_by varchar(100),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_by varchar(100),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, code)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_test_name ON md_test (tenant_id, lower(name));
+
+CREATE TABLE IF NOT EXISTS td_test_order (
+    id serial PRIMARY KEY,
+    tenant_id integer NOT NULL REFERENCES md_tenant(id),
+    visit_id integer NOT NULL REFERENCES td_opd_visit(id),
+    test_id integer NOT NULL REFERENCES md_test(id),
+    status varchar(15) NOT NULL DEFAULT 'Ordered' CHECK (status IN ('Ordered', 'Cancelled')),
+    cancel_reason varchar(300),
+    created_by varchar(100),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_by varchar(100),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (status <> 'Cancelled' OR cancel_reason IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS ix_test_order_visit ON td_test_order (visit_id);
+
+-- 5.10 Admit from OPD (OPD-4)
+ALTER TABLE td_admission ADD COLUMN IF NOT EXISTS opd_visit_id integer REFERENCES td_opd_visit(id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_admission_opd_visit
+    ON td_admission (opd_visit_id) WHERE status <> 'Cancelled';
+
+-- 5.11 Pharmacy issue to an OPD visit (BR-10)
+ALTER TABLE td_issue ADD COLUMN IF NOT EXISTS opd_visit_id integer REFERENCES td_opd_visit(id);
+ALTER TABLE td_issue DROP CONSTRAINT IF EXISTS ck_issue_one_target;
+ALTER TABLE td_issue ADD CONSTRAINT ck_issue_one_target
+    CHECK (opd_visit_id IS NULL OR (admission_id IS NULL AND NOT awaiting_admission));
+CREATE INDEX IF NOT EXISTS ix_issue_opd_visit ON td_issue (opd_visit_id);

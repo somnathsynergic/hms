@@ -12,6 +12,7 @@ class TenantIn(BaseModel):
     email: str | None = None
     is_active: bool = True
     issues_ip_number: bool = False      # we run the whole hospital, so IP numbers are ours
+    opd_enabled: bool = False
 
 
 # ---------------- Department ----------------

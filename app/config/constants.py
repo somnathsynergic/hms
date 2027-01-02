@@ -63,4 +63,10 @@ DOC_TYPES = {
     "STOCK_IN": ("Stock in", "SIN"), "ISSUE": ("Issue", "ISS"), "DAMAGE": ("Damage", "DMG"), "RETURN": ("Return", "RET"),
     "INVOICE": ("Invoice", "INV"), "CREDIT_NOTE": ("Credit note", "CRN"), "DEBIT_NOTE": ("Debit note", "DBN"),
     "IP_ADMISSION": ("IP number", "IP"), "REQUISITION": ("Requisition", "REQ"), "COUNT": ("Stock count", "CNT"),
+    "OPD_VISIT": ("OPD visit", "OPD"),
 }
+
+# ---- OPD menu rights: the submenu names under menu "OPD" in usr.md_menus (frontend too)
+OPD_MENU = "OPD"
+OPD_SCREENS = ("DOCTOR_SCHEDULE", "APPOINTMENTS_DESK", "VITALS", "CONSULTATION", "PRESCRIPTION", "TEST_ORDERS",
+               "OPD_ISSUE", "TEST_LIST")
