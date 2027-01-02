@@ -78,9 +78,9 @@ def edit_designation(id: int, b: DesignationIn, db: Session, u: CurrentUser):
     return get_designation(id, db)
 
 
-EMP_SQL = """SELECT e.*, c.name AS staff_category_name, d.name AS designation_name
+EMP_SQL = """SELECT e.*, c.name AS staff_category_name, d.name AS designation_name, dp.name AS department_name
   FROM md_employee e JOIN md_staff_category c ON c.id=e.staff_category_id JOIN md_designation d ON d.id=e.designation_id
-  WHERE e.tenant_id=:t"""
+  LEFT JOIN md_department dp ON dp.id=e.department_id WHERE e.tenant_id=:t"""
 
 
 def employees(t: int, db: Session):
@@ -89,6 +89,26 @@ def employees(t: int, db: Session):
 
 def get_employee(id: int, t: int, db: Session):
     return one(db, EMP_SQL + " AND e.id=:i", t=t, i=id) or _nf()
+
+
+def logins(db: Session):
+    """Active user logins, to link one to a staff record."""
+    return rows(db, """SELECT u.user_id, NULLIF(concat_ws(' ', h.first_name, h.middle_name, h.last_name), '') AS name
+        FROM usr.td_user u LEFT JOIN usr.md_hrms_employee h ON h.emp_code=u.user_id
+        WHERE u.user_status='A' AND u.is_approved ORDER BY u.user_id""")
+
+
+def _link_checks(db, b: EmployeeIn, t: int, old: dict):
+    """Department and login. Only a changed value is checked, so an old record stays editable."""
+    if b.department_id and b.department_id != old.get("department_id") and not one(
+            db, "SELECT 1 x FROM md_department WHERE id=:i AND tenant_id=:t AND is_active", i=b.department_id, t=t):
+        raise HTTPException(400, "Select an active department of this hospital")
+    if b.login_user_id and b.login_user_id != old.get("login_user_id"):
+        if not one(db, "SELECT 1 x FROM usr.td_user WHERE user_id=:u AND user_status='A' AND is_approved", u=b.login_user_id):
+            raise HTTPException(400, "Select an active user login")
+        other = one(db, "SELECT full_name FROM md_employee WHERE tenant_id=:t AND login_user_id=:u", t=t, u=b.login_user_id)
+        if other:
+            raise HTTPException(409, f"This login is already linked to {other['full_name']}")
 
 
 def _emp_checks(db, b: EmployeeIn, new: bool):
@@ -104,25 +124,28 @@ def add_employee(b: EmployeeIn, t: int, db: Session, u: CurrentUser):
     d = _emp_checks(db, b, True)
     if not d["is_active"]:
         raise HTTPException(400, "Designation is inactive")
+    _link_checks(db, b, t, {})
     prefix = one(db, "SELECT code_prefix FROM md_staff_category WHERE id=:i", i=b.staff_category_id)["code_prefix"]
     n = one(db, """INSERT INTO md_staff_code_counter(prefix,last_no) VALUES (:p,1)
         ON CONFLICT (prefix) DO UPDATE SET last_no = md_staff_code_counter.last_no + 1 RETURNING last_no""", p=prefix)["last_no"]
-    r = one(db, """INSERT INTO md_employee(tenant_id,staff_code,staff_category_id,title,full_name,designation_id,mobile,registration_no,status,created_by,modified_by)
-        VALUES (:t,:code,:staff_category_id,:title,trim(:full_name),:designation_id,:mobile,:registration_no,:status,:u,:u) RETURNING id""",
+    r = one(db, """INSERT INTO md_employee(tenant_id,staff_code,staff_category_id,title,full_name,designation_id,mobile,registration_no,status,department_id,specialty,login_user_id,created_by,modified_by)
+        VALUES (:t,:code,:staff_category_id,:title,trim(:full_name),:designation_id,:mobile,:registration_no,:status,:department_id,:specialty,:login_user_id,:u,:u) RETURNING id""",
             t=t, code=f"{prefix}-{n:04d}", u=u.user_id, **b.model_dump())
     commit(db)
     return get_employee(r["id"], t, db)
 
 
 def edit_employee(id: int, b: EmployeeIn, t: int, db: Session, u: CurrentUser):
-    cur = one(db, "SELECT staff_category_id, designation_id FROM md_employee WHERE id=:i AND tenant_id=:t", i=id, t=t) or _nf()
+    cur = one(db, "SELECT staff_category_id, designation_id, department_id, login_user_id FROM md_employee WHERE id=:i AND tenant_id=:t", i=id, t=t) or _nf()
     if b.staff_category_id != cur["staff_category_id"]:
         raise HTTPException(400, "Staff category cannot be changed because it is part of the staff code")
     d = _emp_checks(db, b, False)
     if not d["is_active"] and b.designation_id != cur["designation_id"]:
         raise HTTPException(400, "Designation is inactive")
+    _link_checks(db, b, t, cur)
     one(db, """UPDATE md_employee SET title=:title,full_name=trim(:full_name),designation_id=:designation_id,mobile=:mobile,
-        registration_no=:registration_no,status=:status,modified_by=:u,modified_at=now() WHERE id=:id AND tenant_id=:t RETURNING id""",
+        registration_no=:registration_no,status=:status,
+        department_id=:department_id,specialty=:specialty,login_user_id=:login_user_id,modified_by=:u,modified_at=now() WHERE id=:id AND tenant_id=:t RETURNING id""",
         id=id, t=t, u=u.user_id, **b.model_dump(exclude={"staff_category_id"}))
     commit(db)
     return get_employee(id, t, db)

@@ -32,6 +32,14 @@ class EmployeeIn(BaseModel):
     mobile: str | None = None
     registration_no: str | None = Field(default=None, max_length=50)
     status: str = "Active"
+    department_id: int | None = None
+    specialty: str | None = Field(default=None, max_length=100)
+    login_user_id: str | None = Field(default=None, max_length=50)      # usr.td_user.user_id
+
+    @field_validator("specialty", "login_user_id")
+    @classmethod
+    def _blank(cls, v):
+        return (v or "").strip() or None
 
     @field_validator("title")
     @classmethod

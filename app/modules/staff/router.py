@@ -56,6 +56,11 @@ def employees(t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
     return controller.employees(t, db)
 
 
+@router.get("/employees/logins")
+def logins(db: Session = Depends(get_hms), _: int = Depends(tenant_id)):
+    return controller.logins(db)
+
+
 @router.get("/employees/{id}")
 def get_employee(id: int, t: int = Depends(tenant_id), db: Session = Depends(get_hms)):
     return controller.get_employee(id, t, db)
