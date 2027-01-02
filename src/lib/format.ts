@@ -12,6 +12,12 @@ export const today = () => daysAgo(0);
 /** A time as the value of a datetime-local input. */
 export const localDateTime = (d: Date = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
+/** A time "13:05:00" as 1:05 pm. */
+export const clock = (v: string) => {
+  const [h, m] = v.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+};
+
 /** ₹123456.00 */
 export const rupees = (v: unknown) => (v == null ? "—" : `₹${Number(v).toFixed(2)}`);
 /** ₹1,23,456.00 */

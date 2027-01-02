@@ -4,6 +4,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The server's own words when it refused the request; `other` for a fault or no connection. */
+export const plainError = (e: unknown, other: string) => (e instanceof ApiError && e.status < 500 ? e.message : other);
+
 let csrf = "";
 let tenant = "";
 export const setCsrf = (v: string) => { csrf = v; };

@@ -38,6 +38,10 @@ export const DISTRICTS: Record<string, string[]> = {
   "West Bengal": ["Alipurduar", "Bankura", "Birbhum", "Cooch Behar", "Dakshin Dinajpur", "Darjeeling", "Hooghly", "Howrah", "Jalpaiguri", "Jhargram", "Kalimpong", "Kolkata", "Malda", "Murshidabad", "Nadia", "North 24 Parganas", "Paschim Bardhaman", "Paschim Medinipur", "Purba Bardhaman", "Purba Medinipur", "Purulia", "South 24 Parganas", "Uttar Dinajpur"],
 };
 
+// ---- OPD
+export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]; // 1 to 7 in the API
+export const SLOT_MINUTES = { default: 15, min: 5, max: 120 }; // backend: SLOT_MINUTES_MIN, SLOT_MINUTES_MAX
+
 // ---- OPD menu rights (backend: OPD_SCREENS)
 export type OpdScreen = "DOCTOR_SCHEDULE" | "APPOINTMENTS_DESK" | "VITALS" | "CONSULTATION" | "PRESCRIPTION" | "TEST_ORDERS" | "OPD_ISSUE" | "TEST_LIST";
 export type OpdRights = Partial<Record<OpdScreen, { view: boolean; add: boolean; edit: boolean }>>;
