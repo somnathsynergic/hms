@@ -63,7 +63,7 @@ export function Pager({ total, page, size, setPage, setSize }: { total: number; 
     <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-4 text-sm text-slate-500">
       <label className="flex items-center gap-2">Show
         <select className="rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-slate-700 outline-none" value={size} onChange={(e) => { setSize(Number(e.target.value)); setPage(1); }}>
-          {[10, 25, 50, 100].map((n) => <option key={n}>{n}</option>)}</select>entries</label>
+          {PAGE_SIZES.map((n) => <option key={n}>{n}</option>)}</select>entries</label>
       <div className="flex items-center gap-1">
         <button className={`${bx} ring-1 ring-brand-100 hover:bg-brand-50`} disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
         {nums.map((n, i) => (<span key={n} className="flex items-center gap-1">{i > 0 && n - nums[i - 1] > 1 && <span>…</span>}
@@ -80,5 +80,6 @@ export function SearchBox({ value, onChange, placeholder }: { value: string; onC
 }
 import { Search } from "lucide-react";
 import { Input } from "./Fields";
+import { PAGE_SIZES } from "@/config/constants";
 const SearchInput = ({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) =>
   <Input leftIcon={Search} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />;

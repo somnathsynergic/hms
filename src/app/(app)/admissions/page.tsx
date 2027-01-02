@@ -1,30 +1,28 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, BedDouble, ChevronDown, Eye, FileText, LogOut, Receipt, Pencil, Plus } from "lucide-react";
+import { BedDouble, ChevronDown, Eye, FileText, LogOut, Receipt, Pencil, Plus } from "lucide-react";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import PatientSearch from "@/components/PatientSearch";
 import type { Choice } from "@/components/SearchSelect";
 import { Alert, Badge, Button, Checkbox, Drawer, EmptyRow, IconButton, InputField, MenuItem, MenuLink, Modal, PageHeader, RowMenu, Pager, SearchBox, SelectField, TableWrap, TextareaField } from "@/components/ui";
+import { useList } from "@/lib/useList";
+import AllergyBanner from "@/components/AllergyBanner";
+import { dateTime, localDateTime, rupeesGrouped } from "@/lib/format";
+import { ADMISSION_TONE, PAYER_TYPES } from "@/config/constants";
 
 type Data = Record<string, any>;
 const TYPES = ["Emergency", "Planned", "Transfer"];
 const SOURCES = ["OPD", "Emergency", "Ward transfer", "Referral", "Direct"];
-const PAYERS = ["Ayushman Bharat", "Medical insurance", "Direct cash"];
 const BASES = ["Day rate", "Per item", "Fixed amount"];
 const NONE = "none"; // the "no package" choice
 const DISCHARGES = ["Normal", "Against advice", "Referred", "Transferred to another department", "Death"];
 const bedLabel = (b: Data) => `${b.ward_name} (${b.ward_type}) / ${b.bed_no}`;
-const TONE: Record<string, "green" | "amber" | "slate"> = { Admitted: "green", Discharged: "slate", Cancelled: "amber" };
 const LABEL: Record<string, string> = {
   ip_number: "IP number", admitted_at: "Admission time", admission_type: "Type", source: "Source", diagnosis: "Diagnosis", doctor_id: "Doctor",
   nurse_id: "Nurse", payer_type: "Payer", package_id: "Package", approved_limit: "Limit", charge_basis: "Charge basis", status: "Status",
 };
-const money = (v: unknown) => (v == null ? "—" : `₹${Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`);
-const when = (v: string) => new Date(v).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
-/** A timestamp as the value of a datetime-local input. */
-const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 export default function Page() {
   const toast = useToast();
@@ -40,9 +38,6 @@ export default function Page() {
   const [clear, setClear] = useState({ items: false, issues: false, equipment: false, reason: "" });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
 
   const load = useCallback(async () => {
     const [list, options] = await Promise.all([api("/admissions"), api("/admissions/options")]);
@@ -52,14 +47,14 @@ export default function Page() {
 
   const add = () => {
     setErr(""); setCancel(null); setPatient(null); setAllergy(null);
-    setModal({ mode: "add", data: { admitted_at: local(new Date()), admission_type: "Planned", source: "Direct", payer_type: "Direct cash", package_id: "" } });
+    setModal({ mode: "add", data: { admitted_at: localDateTime(new Date()), admission_type: "Planned", source: "Direct", payer_type: "Direct cash", package_id: "" } });
   };
   const open = async (mode: "edit" | "view", id: number) => {
     setErr(""); setCancel(null);
     try {
       const a = await api(`/admissions/${id}`);
       setAllergy(a);
-      setModal({ mode, old: a, data: { ...a, admitted_at: local(new Date(a.admitted_at)), package_id: a.package_id ?? NONE, approved_limit: a.approved_limit == null ? "" : String(Number(a.approved_limit)), charge_basis: a.charge_basis ?? "", change_reason: "" } });
+      setModal({ mode, old: a, data: { ...a, admitted_at: localDateTime(new Date(a.admitted_at)), package_id: a.package_id ?? NONE, approved_limit: a.approved_limit == null ? "" : String(Number(a.approved_limit)), charge_basis: a.charge_basis ?? "", change_reason: "" } });
     } catch (x) { setErr((x as Error).message); }
   };
   const choosePatient = (c: Choice | null) => {
@@ -108,7 +103,7 @@ export default function Page() {
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
 
-  const startAct = (kind: "bed" | "discharge", row: Data) => { setErr(""); setAct({ kind, row, bed_id: "", type: "Normal", at: local(new Date()), note: "" });
+  const startAct = (kind: "bed" | "discharge", row: Data) => { setErr(""); setAct({ kind, row, bed_id: "", type: "Normal", at: localDateTime(new Date()), note: "" });
     setIssued(null); setEquipment([]); setClear({ items: false, issues: false, equipment: false, reason: "" });
     if (kind === "discharge") api(`/admissions/${row.id}/clearance`).then((r) => { setIssued(r.items); setEquipment(r.equipment); }).catch((e) => setErr(e.message));
     load().catch((e) => setErr(e.message));
@@ -127,8 +122,6 @@ export default function Page() {
   const unreturned = (issued ?? []).filter((x) => Number(x.outstanding) > 0);
   const cleared = (clear.items || (!!issued && !unreturned.length)) && clear.issues && clear.equipment && !equipment.length;
 
-  const filtered = (rows ?? []).filter((r) => [r.ip_number, r.bed_name, r.patient_name, r.lsm_patient_id, r.hospital_uhid, r.doctor_name, r.package_name, r.status].join(" ").toLowerCase().includes(q.toLowerCase()));
-  const shown = filtered.slice((page - 1) * size, page * size);
   const pick = (key: string, label: string, list: string[], disabled = false) =>
     <SelectField label={label} req={!ro} disabled={ro || disabled} value={d[key] ?? ""} onChange={(e) => set(key, e.target.value)}>
       <option value="">Select…</option>{list.map((x) => <option key={x}>{x}</option>)}
@@ -140,6 +133,7 @@ export default function Page() {
       {modal?.old && !list.some((x) => x.id === modal.old![key]) && <option value={modal.old[key]}>{current}</option>}
       {list.map((x) => <option key={x.id} value={x.id}>{x.full_name} ({x.staff_code})</option>)}
     </SelectField>;
+  const { q, search, shown, pager } = useList(rows, (r) => [r.ip_number, r.bed_name, r.patient_name, r.lsm_patient_id, r.hospital_uhid, r.doctor_name, r.package_name, r.status].join(" "));
 
   return (
     <div>
@@ -147,18 +141,18 @@ export default function Page() {
         <Button icon={Plus} onClick={add}>New admission</Button>
       </PageHeader>
       {!modal && !act && err && <Alert className="mb-4">{err}</Alert>}
-      <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Search IP number, patient, doctor…" />
+      <SearchBox value={q} onChange={search} placeholder="Search IP number, patient, doctor…" />
       <TableWrap>
         <table className="tbl">
           <thead><tr><th>IP number</th><th>Admitted</th><th>Patient</th><th>Bed</th><th>Doctor</th><th>Nurse</th><th>Payer</th><th>Package</th><th className="text-right">Limit</th><th>Status</th><th className="w-36 text-right">Action</th></tr></thead>
           <tbody>
             {shown.map((r) => (
               <tr key={r.id}>
-                <td className="font-semibold text-brand-700">{r.ip_number}</td><td>{when(r.admitted_at)}</td>
+                <td className="font-semibold text-brand-700">{r.ip_number}</td><td>{dateTime(r.admitted_at)}</td>
                 <td>{r.patient_name}<span className="block text-xs text-slate-500">{r.lsm_patient_id}{r.status !== "Cancelled" && r.admission_count > 1 ? ` · admission no. ${r.admission_count}` : ""}</span></td>
                 <td>{r.status === "Admitted" ? r.bed_name ?? "Not allotted" : "—"}</td>
                 <td>{r.doctor_name}</td><td>{r.nurse_name}</td><td>{r.payer_type}</td><td>{r.package_name ?? `No package · ${r.charge_basis}`}</td>
-                <td className="text-right">{money(r.approved_limit)}</td><td><Badge tone={TONE[r.status]}>{r.status}</Badge>{r.discharged_at && <span className="block text-xs text-slate-500">{when(r.discharged_at)} · {r.discharge_type}</span>}</td>
+                <td className="text-right">{rupeesGrouped(r.approved_limit)}</td><td><Badge tone={ADMISSION_TONE[r.status]}>{r.status}</Badge>{r.discharged_at && <span className="block text-xs text-slate-500">{dateTime(r.discharged_at)} · {r.discharge_type}</span>}</td>
                 <td className="whitespace-nowrap text-right"><span className="inline-flex items-center gap-1.5">
                   <IconButton icon={Eye} label="View" onClick={() => open("view", r.id)} />
                   {r.status !== "Cancelled" && <RowMenu label={`Actions for ${r.patient_name}`} trigger={<>Actions<ChevronDown className="size-3.5" /></>}>{(close) => <>
@@ -177,29 +171,29 @@ export default function Page() {
           </tbody>
         </table>
       </TableWrap>
-      <Pager total={filtered.length} page={page} size={size} setPage={setPage} setSize={setSize} />
+      <Pager {...pager} />
 
       <Drawer open={!!modal} onClose={() => setModal(null)} as="form" onSubmit={save}
         title={modal?.mode === "add" ? "New admission" : `${ro ? "" : "Edit "}IP ${d.ip_number ?? ""}`} subtitle={modal?.old ? `${modal.old.patient_name} · ${modal.old.lsm_patient_id}` : ""}
         footer={<><Button variant="secondary" onClick={() => setModal(null)}>{ro ? "Close" : "Cancel"}</Button>{!ro && <Button type="submit" loading={busy}>Save</Button>}</>}>
         {modal && <>
           {modal.mode === "add" && <PatientSearch value={patient} onSelect={choosePatient} onError={setErr} />}
-          {allergy?.known_allergies === "Yes" && <div className="flex items-center gap-3 rounded-lg bg-red-600 px-4 py-3 text-sm font-medium text-white"><AlertTriangle className="size-5 shrink-0" />ALLERGY: {(allergy.allergy_details as Data[]).map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ""}`).join(", ")}</div>}
+          {allergy?.known_allergies === "Yes" && <AllergyBanner allergies={allergy.allergy_details} />}
           {allergy?.incomplete_registration && <Alert kind="warn">This patient&apos;s registration is incomplete.</Alert>}
           {modal.old?.status === "Cancelled" && <Alert kind="warn">Cancelled: {modal.old.cancel_reason}</Alert>}
           <InputField label="Hospital IP number" req={!ro && !opts.issues_ip_number} disabled={ro} maxLength={30} value={d.ip_number ?? ""} onChange={(e) => set("ip_number", e.target.value)}
             hint={opts.issues_ip_number && modal.mode === "add" ? "Leave empty to issue the next number" : undefined} />
-          <InputField label="Admission date and time" type="datetime-local" req={!ro} disabled={ro} max={local(new Date())} value={d.admitted_at ?? ""} onChange={(e) => set("admitted_at", e.target.value)}
-            hint={modal.old ? `Entered ${when(modal.old.created_at)} by ${modal.old.created_by}` : "Can be back-dated; the time of entry is recorded separately"} />
+          <InputField label="Admission date and time" type="datetime-local" req={!ro} disabled={ro} max={localDateTime(new Date())} value={d.admitted_at ?? ""} onChange={(e) => set("admitted_at", e.target.value)}
+            hint={modal.old ? `Entered ${dateTime(modal.old.created_at)} by ${modal.old.created_by}` : "Can be back-dated; the time of entry is recorded separately"} />
           <div className="grid gap-4 sm:grid-cols-2">{pick("admission_type", "Admission type", TYPES)}{pick("source", "Source", SOURCES)}</div>
           <TextareaField label="Diagnosis" req={!ro} disabled={ro} value={d.diagnosis ?? ""} onChange={(e) => set("diagnosis", e.target.value)} />
           <div className="grid gap-4 sm:grid-cols-2">
             {staff("doctor_id", "Doctor in charge", opts.doctors, modal.old?.doctor_name)}
             {staff("nurse_id", "Nurse in charge", opts.nurses, modal.old?.nurse_name)}
           </div>
-          {pick("payer_type", "Payer type", PAYERS)}
+          {pick("payer_type", "Payer type", PAYER_TYPES)}
           <SelectField label="Package" req={!ro} disabled={ro} value={d.package_id ?? ""} onChange={(e) => set("package_id", e.target.value)}
-            hint={chosen?.amount != null ? `Package amount ${money(chosen.amount)}` : undefined}>
+            hint={chosen?.amount != null ? `Package amount ${rupeesGrouped(chosen.amount)}` : undefined}>
             <option value="">Select…</option><option value={NONE}>No package</option>
             {packages.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
           </SelectField>
@@ -210,14 +204,14 @@ export default function Page() {
             hint={opts.beds.length ? "Can also be allotted later" : "No free bed. Check the Bed board, or add beds under Masters → Bed"}>
             <option value="">Not allotted yet</option>{(opts.beds as Data[]).map((b) => <option key={b.id} value={b.id}>{bedLabel(b)}</option>)}
           </SelectField>}
-          {ro && modal.old?.discharged_at && <Alert kind="warn">Discharged {when(modal.old.discharged_at)} · {modal.old.discharge_type}{modal.old.discharge_note ? ` · ${modal.old.discharge_note}` : ""}</Alert>}
+          {ro && modal.old?.discharged_at && <Alert kind="warn">Discharged {dateTime(modal.old.discharged_at)} · {modal.old.discharge_type}{modal.old.discharge_note ? ` · ${modal.old.discharge_note}` : ""}</Alert>}
           {ro && modal.old?.discharged_at && modal.old.items_returned != null && (modal.old.clearance_override_reason
             ? <Alert kind="warn">Discharged without full clearance. Override reason: {modal.old.clearance_override_reason}</Alert>
             : <p className="text-sm text-slate-600">Clearance complete: items returned, issues closed, equipment released.</p>)}
           {ro && !!modal.old?.beds?.length && <div>
             <h3 className="mb-2 text-sm font-semibold text-ink">Bed history</h3>
             <ul className="divide-y divide-brand-100 text-sm">{(modal.old.beds as Data[]).map((h) => (
-              <li key={h.id} className="py-2"><b>{h.ward_name} / {h.bed_no}</b><span className="block text-xs text-slate-500">{when(h.from_at)} → {h.to_at ? when(h.to_at) : "now"} · {h.created_by}</span></li>))}</ul>
+              <li key={h.id} className="py-2"><b>{h.ward_name} / {h.bed_no}</b><span className="block text-xs text-slate-500">{dateTime(h.from_at)} → {h.to_at ? dateTime(h.to_at) : "now"} · {h.created_by}</span></li>))}</ul>
           </div>}
           {err && <Alert>{err}</Alert>}
           {modal.mode === "edit" && (cancel === null
@@ -230,7 +224,7 @@ export default function Page() {
             <h3 className="mb-2 text-sm font-semibold text-ink">Changes</h3>
             <ul className="divide-y divide-brand-100 text-sm">{(modal.old.history as Data[]).map((h) => (
               <li key={h.id} className="py-2"><b>{LABEL[h.field] ?? h.field}</b>: {h.old_value ?? "—"} → {h.new_value ?? "—"}
-                <span className="block text-xs text-slate-500">{h.changed_by} · {when(h.changed_at)}{h.reason ? ` · ${h.reason}` : ""}</span></li>))}</ul>
+                <span className="block text-xs text-slate-500">{h.changed_by} · {dateTime(h.changed_at)}{h.reason ? ` · ${h.reason}` : ""}</span></li>))}</ul>
           </div>}
         </>}
       </Drawer>
@@ -244,7 +238,7 @@ export default function Page() {
             ? <SelectField label="Vacant bed" req value={act.bed_id} onChange={(e) => setAct({ ...act, bed_id: e.target.value })} hint={opts.beds.length ? undefined : "No vacant bed"}>
               <option value="">Select…</option>{(opts.beds as Data[]).map((b) => <option key={b.id} value={b.id}>{bedLabel(b)}</option>)}</SelectField>
             : <SelectField label="Type" req value={act.type} onChange={(e) => setAct({ ...act, type: e.target.value })}>{DISCHARGES.map((x) => <option key={x}>{x}</option>)}</SelectField>}
-          <InputField label={act.kind === "bed" ? "From date and time" : "Discharge date and time"} type="datetime-local" req max={local(new Date())} value={act.at} onChange={(e) => setAct({ ...act, at: e.target.value })} />
+          <InputField label={act.kind === "bed" ? "From date and time" : "Discharge date and time"} type="datetime-local" req max={localDateTime(new Date())} value={act.at} onChange={(e) => setAct({ ...act, at: e.target.value })} />
           {act.kind === "discharge" && <TextareaField label="Note" value={act.note} onChange={(e) => setAct({ ...act, note: e.target.value })} />}
           {act.kind === "discharge" && <fieldset className="space-y-3 rounded-xl border border-brand-100 p-4">
             <legend className="px-1 text-sm font-semibold text-ink">Clearance</legend>

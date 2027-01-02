@@ -5,18 +5,17 @@ import { Eye, Plus } from "lucide-react";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { Alert, Badge, Button, Drawer, EmptyRow, IconButton, PageHeader, Pager, SearchBox, TableWrap } from "@/components/ui";
+import { useList } from "@/lib/useList";
+import { dmy, rupees } from "@/lib/format";
+import { DAMAGE_TONE } from "@/config/constants";
 
 type Data = Record<string, any>;
-const day = (v?: string) => (v ? v.split("-").reverse().join("-") : "—");
 
 export default function Page() {
   const router = useRouter();
   const [rows, setRows] = useState<Data[] | null>(null);
   const [entry, setEntry] = useState<Data | null>(null);
   const [err, setErr] = useState("");
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
   useEffect(() => { api("/damages").then(setRows).catch((e) => setErr(e.message)); }, []);
 
   const toast = useToast();
@@ -27,8 +26,7 @@ export default function Page() {
     catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
   const view = async (id: number) => { try { setEntry(await api(`/damages/${id}`)); } catch (x) { setErr((x as Error).message); } };
-  const filtered = (rows ?? []).filter((r) => [r.damage_no, r.reason, r.remarks, day(r.damage_date)].join(" ").toLowerCase().includes(q.toLowerCase()));
-  const shown = filtered.slice((page - 1) * size, page * size);
+  const { q, search, shown, pager } = useList(rows, (r) => [r.damage_no, r.reason, r.remarks, dmy(r.damage_date)].join(" "));
 
   return (
     <div>
@@ -36,24 +34,24 @@ export default function Page() {
         <Button icon={Plus} onClick={() => router.push("/damage/new")}>New damage entry</Button>
       </PageHeader>
       {err && <Alert className="mb-4">{err}</Alert>}
-      <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Search…" />
+      <SearchBox value={q} onChange={search} placeholder="Search…" />
       <TableWrap>
         <table className="tbl">
           <thead><tr><th>Entry no</th><th>Date</th><th>Stock point</th><th>Reason</th><th>Items</th><th>Value</th><th>Status</th><th className="w-28 text-right">Action</th></tr></thead>
           <tbody>
             {shown.map((r) => (
               <tr key={r.id}>
-                <td className="font-semibold text-brand-700">{r.damage_no}</td><td>{day(r.damage_date)}</td><td>{r.store_name}</td><td>{r.reason}</td><td>{r.items_count}</td><td>{r.stock_value == null ? "—" : `₹${Number(r.stock_value).toFixed(2)}`}</td><td><Badge tone={r.status === "Approved" ? "green" : r.status === "Pending" ? "amber" : "red"}>{r.status}</Badge></td>
+                <td className="font-semibold text-brand-700">{r.damage_no}</td><td>{dmy(r.damage_date)}</td><td>{r.store_name}</td><td>{r.reason}</td><td>{r.items_count}</td><td>{rupees(r.stock_value)}</td><td><Badge tone={DAMAGE_TONE[r.status]}>{r.status}</Badge></td>
                 <td className="text-right"><IconButton icon={Eye} label="View" onClick={() => view(r.id)} /></td>
               </tr>))}
             {(!rows || !shown.length) && <EmptyRow cols={8} loading={!rows && !err} />}
           </tbody>
         </table>
       </TableWrap>
-      <Pager total={filtered.length} page={page} size={size} setPage={setPage} setSize={setSize} />
+      <Pager {...pager} />
 
       <Drawer open={!!entry} onClose={() => setEntry(null)} title={entry?.damage_no ?? ""}
-        subtitle={entry ? `${day(entry.damage_date)} · ${entry.reason}` : ""}
+        subtitle={entry ? `${dmy(entry.damage_date)} · ${entry.reason}` : ""}
         footer={<><Button variant="secondary" onClick={() => setEntry(null)}>Close</Button>
           {entry?.status === "Pending" && <><Button variant="danger" loading={busy} onClick={() => decide("reject")}>Reject</Button><Button loading={busy} onClick={() => decide("approve")}>Approve</Button></>}</>}>
         {entry && <>
@@ -61,7 +59,7 @@ export default function Page() {
             <table className="tbl">
               <thead><tr><th>Product</th><th>Batch</th><th>Expiry</th><th className="text-right">Quantity</th></tr></thead>
               <tbody>{entry.items.map((i: Data) => (
-                <tr key={i.id}><td>{i.product_name}</td><td>{i.batch_no || "—"}</td><td>{day(i.expiry_date)}</td><td className="text-right">{Number(i.quantity)} {i.unit_name}</td></tr>))}</tbody>
+                <tr key={i.id}><td>{i.product_name}</td><td>{i.batch_no || "—"}</td><td>{dmy(i.expiry_date)}</td><td className="text-right">{Number(i.quantity)} {i.unit_name}</td></tr>))}</tbody>
             </table>
           </TableWrap>
           {entry.remarks && <p className="text-sm text-slate-500">{entry.remarks}</p>}

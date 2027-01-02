@@ -1,7 +1,5 @@
 "use client";
-import dynamic from "next/dynamic";
-import { PageLoader } from "@/components/PageLoader";
-const CrudPage = dynamic(() => import("@/components/CrudPage"), { loading: () => <PageLoader /> });
+import CrudPage from "@/components/LazyCrudPage";
 
 export default function Page() {
   return <CrudPage title="Number Series" subtitle="Document numbers of the selected hospital. They restart every April" endpoint="/number-series" canAdd={false}

@@ -6,6 +6,7 @@ import { repeated } from "@/lib/repeated";
 import { useToast } from "@/components/Toast";
 import BulkUpload from "@/components/BulkUpload";
 import { ActiveBadge, Alert, Button, Checkbox, Drawer, EmptyRow, IconButton, InputField, PageHeader, Pager, SearchBox, SelectField, TableWrap, Tabs, TextareaField } from "@/components/ui";
+import { useList } from "@/lib/useList";
 
 type Data = Record<string, any>;
 type Type = "medicine" | "instrument";
@@ -61,9 +62,6 @@ export default function Page() {
   const [err, setErr] = useState("");
   const [tab, setTab] = useState("product");
   const [busy, setBusy] = useState(false);
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
 
   const load = useCallback(async () => {
     const keys = ["manufacturers", "vendors", "categories", "subcategories", "product-groups", "units"];
@@ -130,8 +128,7 @@ export default function Page() {
   const grid = (children: React.ReactNode) => <div className="grid gap-4 sm:grid-cols-2">{children}</div>;
 
   const mine = (rows ?? []).filter((r) => r.product_type === type);
-  const filtered = mine.filter((r) => [r.code, r.name, r.short_name, r.attributes.generic_name, r.attributes.model_number, r.manufacturer_name, r.vendor_name, r.category_name, r.barcode].join(" ").toLowerCase().includes(q.toLowerCase()));
-  const shown = filtered.slice((page - 1) * size, page * size);
+  const { q, search, shown, pager } = useList(mine, (r) => [r.code, r.name, r.short_name, r.attributes.generic_name, r.attributes.model_number, r.manufacturer_name, r.vendor_name, r.category_name, r.barcode].join(" "));
   const detail = type === "medicine" ? "Generic name" : "Model";
 
   return (
@@ -141,8 +138,8 @@ export default function Page() {
         <Button icon={Plus} onClick={() => open("add", blank(type))}>Add {NAME[type]}</Button>
       </PageHeader>
       {!modal && err && <Alert className="mb-4">{err}</Alert>}
-      <Tabs tabs={TYPES} value={type} onChange={(k) => { setType(k as Type); setPage(1); setQ(""); }} className="mb-5" />
-      <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder={`Search ${NAME[type]}…`} />
+      <Tabs tabs={TYPES} value={type} onChange={(k) => { setType(k as Type); search(""); }} className="mb-5" />
+      <SearchBox value={q} onChange={search} placeholder={`Search ${NAME[type]}…`} />
       <TableWrap>
         <table className="tbl">
           <thead><tr><th>Code</th><th>Name</th><th>{detail}</th><th>Manufacturer</th><th>Vendor</th><th>Category</th><th>Unit</th><th>Status</th><th className="w-28 text-right">Action</th></tr></thead>
@@ -161,7 +158,7 @@ export default function Page() {
           </tbody>
         </table>
       </TableWrap>
-      <Pager total={filtered.length} page={page} size={size} setPage={setPage} setSize={setSize} />
+      <Pager {...pager} />
 
       <Drawer open={!!modal} onClose={() => setModal(null)} as="form" onSubmit={save}
         title={`${modal?.mode === "add" ? "Add" : modal?.mode === "edit" ? "Edit" : "View"} ${NAME[(d.product_type as Type) ?? type]}`} subtitle={d.code}

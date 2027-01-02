@@ -6,12 +6,14 @@ import { CheckCircle2, Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { Alert, Badge, Button, IconButton, InputField, Modal, PageHeader, SelectField, TextareaField } from "@/components/ui";
+import ConfirmModal from "@/components/ConfirmModal";
+import { today } from "@/lib/format";
+import { STOCK_IN_STATUS } from "@/config/constants";
 
 type Data = Record<string, any>;
 type Line = { key: number; product_id: string; batch_no: string; expiry_date: string; unit_id: string; quantity: string;
   pack_name: string; free_quantity: string; purchase_rate: string; mrp: string; mfg_date: string };
 
-const today = () => new Date().toLocaleDateString("en-CA");
 const line = (key: number): Line => ({ key, product_id: "", batch_no: "", expiry_date: "", unit_id: "", quantity: "",
   pack_name: "", free_quantity: "", purchase_rate: "", mrp: "", mfg_date: "" });
 const num = (v: unknown) => (v == null || v === "" ? "" : String(Number(v)));
@@ -84,7 +86,7 @@ export default function StockInForm({ entry, onChange }: { entry?: Data; onChang
     <form onSubmit={save}>
       <PageHeader title={entry ? `Stock In ${entry.entry_no}` : "New Stock In"} eyebrow="Inventory" crumb={entry?.entry_no ?? "New"}
         subtitle={entry?.status === "REVERSED" ? `Reversed by ${entry.reversed_by}: ${entry.reverse_reason}` : ro ? "Finalized. The stock has been added. To correct a mistake, reverse the entry and enter it again." : "Save keeps a draft. Stock increases only when you finalize."}>
-        {entry && <Badge tone={entry.status === "FINAL" ? "green" : entry.status === "REVERSED" ? "red" : "amber"}>{entry.status === "FINAL" ? "Finalized" : entry.status === "REVERSED" ? "Reversed" : "Draft"}</Badge>}
+        {entry && <Badge tone={STOCK_IN_STATUS[entry.status].tone}>{STOCK_IN_STATUS[entry.status].label}</Badge>}
       </PageHeader>
       <div className="grid gap-4 sm:grid-cols-4">
         <SelectField label="Received into" disabled={ro} value={head.store_id} onChange={(e) => setH("store_id", e.target.value)}>
@@ -152,11 +154,10 @@ export default function StockInForm({ entry, onChange }: { entry?: Data; onChang
         {err && <Alert className="mt-3">{err}</Alert>}
       </Modal>
 
-      <Modal open={!!confirm} onClose={() => setConfirm(null)} title={confirm === "delete" ? "Delete this draft?" : "Finalize this entry?"}
-        footer={<><Button variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button>
-          <Button variant={confirm === "delete" ? "danger" : "primary"} loading={busy} onClick={confirm === "delete" ? remove : finalize}>{confirm === "delete" ? "Delete" : "Finalize"}</Button></>}>
-        <p className="text-sm text-slate-600">{confirm === "delete" ? "The draft will be removed. No stock is affected." : "The quantities will be added to stock. A finalized entry cannot be edited or deleted."}</p>
-      </Modal>
+      <ConfirmModal open={!!confirm} onClose={() => setConfirm(null)} onConfirm={confirm === "delete" ? remove : finalize} busy={busy} cancelLabel="Cancel"
+        title={confirm === "delete" ? "Delete this draft?" : "Finalize this entry?"} confirmLabel={confirm === "delete" ? "Delete" : "Finalize"} danger={confirm === "delete"}>
+        {confirm === "delete" ? "The draft will be removed. No stock is affected." : "The quantities will be added to stock. A finalized entry cannot be edited or deleted."}
+      </ConfirmModal>
     </form>
   );
 }

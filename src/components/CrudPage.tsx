@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import BulkUpload from "@/components/BulkUpload";
 import { Alert, Button, Checkbox, Drawer, EmptyRow, IconButton, InputField, PageHeader, Pager, SearchBox, SelectField, TableWrap, TextareaField } from "@/components/ui";
+import { useList } from "@/lib/useList";
 
 export type Opt = { value: string | number; label: string; parent?: string | number };
 export type FieldDef = { key: string; label: string; type?: "text" | "number" | "date" | "select" | "checkbox" | "textarea"; options?: string; required?: boolean; hint?: string; readOnly?: boolean; readOnlyOnEdit?: boolean; hideOnAdd?: boolean; dependsOn?: string; format?: "datetime"; showIf?: (data: any) => boolean };
@@ -20,11 +21,10 @@ export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoin
   const [opts, setOpts] = useState<Record<string, Opt[]>>({});
   const [modal, setModal] = useState<null | { mode: "add" | "edit" | "view"; data: any }>(null);
   const [err, setErr] = useState("");
-  const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(null);
+  const { q, search, shown, pager } = useList(rows, (r) => JSON.stringify(Object.values(r)),
+    (list) => (sort ? [...list].sort((a, b) => String(a[sort.k] ?? "").localeCompare(String(b[sort.k] ?? ""), undefined, { numeric: true }) * sort.d) : list));
 
   const load = useCallback(async () => {
     setRows(await api(endpoint));
@@ -58,9 +58,6 @@ export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoin
     fields.forEach((f) => { if (f.dependsOn === k) data[f.key] = ""; }); // clear dependent dropdowns
     return { ...m, data };
   });
-  const filtered = (rows ?? []).filter((r) => JSON.stringify(Object.values(r)).toLowerCase().includes(q.toLowerCase()));
-  const sorted = sort ? [...filtered].sort((a, b) => String(a[sort.k] ?? "").localeCompare(String(b[sort.k] ?? ""), undefined, { numeric: true }) * sort.d) : filtered;
-  const shown = sorted.slice((page - 1) * size, page * size);
   const ro = modal?.mode === "view";
   const open = (mode: "add" | "edit" | "view", data: any) => { setErr(""); setModal({ mode, data }); };
 
@@ -71,7 +68,7 @@ export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoin
         {canAdd && <Button icon={Plus} onClick={() => open("add", { ...defaults })}>Add {title}</Button>}
       </PageHeader>
       {!modal && err && <Alert className="mb-4">{err}</Alert>}
-      <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder={`Search ${title.toLowerCase()}…`} />
+      <SearchBox value={q} onChange={search} placeholder={`Search ${title.toLowerCase()}…`} />
       <TableWrap>
         <table className="tbl">
           <thead><tr>
@@ -90,7 +87,7 @@ export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoin
           </tbody>
         </table>
       </TableWrap>
-      <Pager total={filtered.length} page={page} size={size} setPage={setPage} setSize={setSize} />
+      <Pager {...pager} />
 
       <Drawer open={!!modal} onClose={() => setModal(null)} as="form" onSubmit={save}
         title={`${modal?.mode === "add" ? "Add" : modal?.mode === "edit" ? "Edit" : "View"} ${title.toLowerCase()}`}

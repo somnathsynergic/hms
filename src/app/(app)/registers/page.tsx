@@ -4,18 +4,17 @@ import { Printer } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/components/AuthProvider";
 import { Alert, Button, EmptyRow, InputField, PageHeader, SelectField, TableWrap, Tabs } from "@/components/ui";
+import { daysAgo, dmy, today } from "@/lib/format";
 
 type Data = Record<string, any>;
-const when = (v: string) => new Date(v).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" });
-const ago = (days: number) => new Date(Date.now() - days * 86400000).toLocaleDateString("en-CA");
 const SCHEDULES = [["H1", "Schedule H1"], ["X", "Schedule X"], ["Narcotic", "Narcotics"]];
 
 export default function Page() {
   const { tenant } = useAuth();
   const [tab, setTab] = useState("drugs");
   const [schedule, setSchedule] = useState("H1");
-  const [from, setFrom] = useState(ago(30));
-  const [to, setTo] = useState(ago(0));
+  const [from, setFrom] = useState(daysAgo(30));
+  const [to, setTo] = useState(today());
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Data[] | null>(null);
   const [err, setErr] = useState("");
@@ -47,7 +46,7 @@ export default function Page() {
         {tab === "drugs" ? <table className="tbl">
           <thead><tr><th>Date</th><th>Document</th><th>Medicine</th><th>Batch</th><th>Patient</th><th>Prescriber</th><th className="text-right">In / out</th><th className="text-right">Balance</th></tr></thead>
           <tbody>
-            {(rows ?? []).map((r) => <tr key={r.id}><td>{when(r.created_at)}</td><td>{r.document}</td><td>{r.product_name}</td><td>{r.batch_no || "—"}</td>
+            {(rows ?? []).map((r) => <tr key={r.id}><td>{new Date(r.created_at).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</td><td>{r.document}</td><td>{r.product_name}</td><td>{r.batch_no || "—"}</td>
               <td>{r.patient_name ? <>{r.patient_name}<span className="block text-xs text-slate-500">{[r.address_line1, r.city].filter(Boolean).join(", ")}</span></> : "—"}</td>
               <td>{r.prescriber ? <>{r.prescriber}<span className="block text-xs text-slate-500">{[r.prescriber_reg, r.prescriber_address].filter(Boolean).join(", ")}</span></> : "—"}</td>
               <td className="text-right">{Number(r.delta) > 0 ? "+" : ""}{Number(r.delta)} {r.unit_name}</td><td className="text-right font-semibold">{Number(r.balance)}</td></tr>)}
@@ -56,7 +55,7 @@ export default function Page() {
         </table> : <table className="tbl">
           <thead><tr><th>Date</th><th>Implant</th><th>Serial</th><th>Batch</th><th>Patient</th><th>IP number</th><th>Surgeon</th><th>Returned</th></tr></thead>
           <tbody>
-            {(rows ?? []).map((r) => <tr key={r.id}><td>{r.issue_date?.split("-").reverse().join("-")}</td><td>{r.product_name}</td><td className="font-semibold">{r.serial_no}</td><td>{r.batch_no || "—"}</td>
+            {(rows ?? []).map((r) => <tr key={r.id}><td>{r.issue_date && dmy(r.issue_date)}</td><td>{r.product_name}</td><td className="font-semibold">{r.serial_no}</td><td>{r.batch_no || "—"}</td>
               <td>{r.patient_name}<span className="block text-xs text-slate-500">{r.mobile}</span></td><td>{r.ip_number}</td><td>{r.surgeon}</td><td>{Number(r.returned) ? "Yes" : "No"}</td></tr>)}
             {!rows?.length && <EmptyRow cols={8} loading={!rows && !err} />}
           </tbody>

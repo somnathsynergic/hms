@@ -1,7 +1,5 @@
 "use client";
-import dynamic from "next/dynamic";
-import { PageLoader } from "@/components/PageLoader";
-const CrudPage = dynamic(() => import("@/components/CrudPage"), { loading: () => <PageLoader /> });
+import CrudPage from "@/components/LazyCrudPage";
 import { ActiveBadge } from "@/components/ui";
 import { api } from "@/lib/api";
 

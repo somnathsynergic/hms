@@ -5,24 +5,25 @@ import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { repeated } from "@/lib/repeated";
 import { Alert, Badge, Button, Drawer, EmptyRow, IconButton, InputField, PageHeader, Pager, SelectField, TableWrap, TextareaField } from "@/components/ui";
+import { useList } from "@/lib/useList";
+import { dmyStamp } from "@/lib/format";
+import { COUNT_TONE } from "@/config/constants";
 
 type Data = Record<string, any>;
 type Line = { product_id: string; batch_no: string; expiry_date: string; counted_qty: string; system?: number };
 const TYPES = ["Physical count", "Opening stock", "Adjustment"];
 const blank: Line = { product_id: "", batch_no: "", expiry_date: "", counted_qty: "" };
-const day = (v?: string) => (v ? new Date(v).toLocaleDateString("en-GB").replaceAll("/", "-") : "—");
 
 export default function Page() {
   const toast = useToast();
   const [rows, setRows] = useState<Data[] | null>(null);
+  const { shown, pager } = useList(rows);
   const [stores, setStores] = useState<Data[]>([]);
   const [products, setProducts] = useState<Data[]>([]);
   const [draft, setDraft] = useState<null | { store: string; type: string; remarks: string; items: Line[] }>(null);
   const [view, setView] = useState<Data | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
 
   const load = useCallback(() => api("/stock-counts").then(setRows), []);
   useEffect(() => {
@@ -67,15 +68,15 @@ export default function Page() {
         <table className="tbl">
           <thead><tr><th>Number</th><th>Date</th><th>Stock point</th><th>Type</th><th>Items</th><th>Status</th><th className="text-right">Action</th></tr></thead>
           <tbody>
-            {(rows ?? []).slice((page - 1) * size, page * size).map((r) => (
-              <tr key={r.id}><td className="font-semibold text-brand-700">{r.count_no}</td><td>{day(r.created_at)}</td><td>{r.store_name}</td><td>{r.count_type}</td><td>{r.items_count}</td>
-                <td><Badge tone={r.status === "Approved" ? "green" : r.status === "Draft" ? "amber" : "slate"}>{r.status}</Badge></td>
+            {shown.map((r) => (
+              <tr key={r.id}><td className="font-semibold text-brand-700">{r.count_no}</td><td>{dmyStamp(r.created_at)}</td><td>{r.store_name}</td><td>{r.count_type}</td><td>{r.items_count}</td>
+                <td><Badge tone={COUNT_TONE[r.status]}>{r.status}</Badge></td>
                 <td className="text-right"><IconButton icon={Eye} label="Open" onClick={() => open(r.id)} /></td></tr>))}
             {!rows?.length && <EmptyRow cols={7} loading={!rows && !err} />}
           </tbody>
         </table>
       </TableWrap>
-      <Pager total={rows?.length ?? 0} page={page} size={size} setPage={setPage} setSize={setSize} />
+      <Pager {...pager} />
 
       <Drawer open={!!draft} onClose={() => setDraft(null)} title="New count" as="form" onSubmit={save}
         footer={<><Button variant="secondary" onClick={() => setDraft(null)}>Cancel</Button><Button type="submit" loading={busy}>Save</Button></>}>

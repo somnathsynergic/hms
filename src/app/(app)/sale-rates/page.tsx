@@ -5,10 +5,10 @@ import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { pct, priceLine } from "@/lib/price";
 import { Alert, Button, Drawer, EmptyRow, IconButton, InputField, PageHeader, Pager, SearchBox, SelectField, TableWrap } from "@/components/ui";
+import { useList } from "@/lib/useList";
+import { dmy, rupees } from "@/lib/format";
 
 type Data = Record<string, any>;
-const day = (v?: string) => (v ? v.split("-").reverse().join("-") : "—");
-const money = (v: unknown) => (v == null ? "—" : `₹${Number(v).toFixed(2)}`);
 
 export default function Page() {
   const toast = useToast();
@@ -20,9 +20,6 @@ export default function Page() {
   const [inclusive, setInclusive] = useState(true);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
 
   const load = useCallback(async () => setRows(await api("/sale-rates")), []);
   useEffect(() => { load().catch((e) => setErr(e.message)); }, [load]);
@@ -46,37 +43,36 @@ export default function Page() {
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
 
-  const filtered = (rows ?? []).filter((r) => [r.code, r.name, r.product_type, r.batch_no].join(" ").toLowerCase().includes(q.toLowerCase()));
-  const shown = filtered.slice((page - 1) * size, page * size);
 
   const calc = item && Number(rate) > 0 ? priceLine(1, Number(rate), Number(percent || 0), Number(item.gst_rate), inclusive) : null;
+  const { q, search, shown, pager } = useList(rows, (r) => [r.code, r.name, r.product_type, r.batch_no].join(" "));
 
   return (
     <div>
       <PageHeader title="Item Sale Rate" subtitle="Unit price, discount and GST for each batch" eyebrow="Inventory" />
       {!item && err && <Alert className="mb-4">{err}</Alert>}
-      <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Search product or batch…" />
+      <SearchBox value={q} onChange={search} placeholder="Search product or batch…" />
       <TableWrap>
         <table className="tbl">
           <thead><tr><th>Code</th><th>Product</th><th>Batch</th><th>Expiry</th><th>Unit</th><th className="text-right">MRP</th><th className="text-right">Unit price</th><th className="text-right">Discount</th><th className="text-right">GST</th><th className="text-right">Net / unit</th><th>Effective from</th><th className="w-20 text-right">Action</th></tr></thead>
           <tbody>
             {shown.map((r) => (
               <tr key={`${r.id}-${r.batch_id}`}>
-                <td className="font-semibold text-brand-700">{r.code}</td><td>{r.name}</td><td>{r.batch_no || "—"}</td><td>{day(r.expiry_date)}</td><td>{r.unit_name || "—"}</td>
-                <td className="text-right">{money(r.mrp)}</td>
-                <td className="text-right">{money(r.sale_rate)}{r.inherited && <span className="block text-xs text-slate-500">all batches</span>}</td>
+                <td className="font-semibold text-brand-700">{r.code}</td><td>{r.name}</td><td>{r.batch_no || "—"}</td><td>{dmy(r.expiry_date)}</td><td>{r.unit_name || "—"}</td>
+                <td className="text-right">{rupees(r.mrp)}</td>
+                <td className="text-right">{rupees(r.sale_rate)}{r.inherited && <span className="block text-xs text-slate-500">all batches</span>}</td>
                 <td className="text-right">{r.sale_rate == null ? "—" : `${pct(r.discount_percent)}%`}</td>
                 <td className="text-right">{Number(r.gst_rate)}%{r.sale_rate != null && <span className="block text-xs text-slate-500">{r.gst_inclusive ? "included" : "extra"}</span>}</td>
-                <td className="text-right font-semibold">{money(r.net_rate)}</td><td>{day(r.effective_from)}</td>
+                <td className="text-right font-semibold">{rupees(r.net_rate)}</td><td>{dmy(r.effective_from)}</td>
                 <td className="text-right"><IconButton icon={Pencil} label="Set rate" onClick={() => open(r)} /></td>
               </tr>))}
             {(!rows || !shown.length) && <EmptyRow cols={12} loading={!rows && !err} />}
           </tbody>
         </table>
       </TableWrap>
-      <Pager total={filtered.length} page={page} size={size} setPage={setPage} setSize={setSize} />
+      <Pager {...pager} />
 
-      <Drawer open={!!item} onClose={() => setItem(null)} as="form" onSubmit={save} title="Set sale rate" subtitle={item ? `${item.name}${item.batch_no ? ` · batch ${item.batch_no}` : ""}${item.unit_name ? ` · per ${item.unit_name}` : ""} · MRP ${money(item.mrp)}` : ""}
+      <Drawer open={!!item} onClose={() => setItem(null)} as="form" onSubmit={save} title="Set sale rate" subtitle={item ? `${item.name}${item.batch_no ? ` · batch ${item.batch_no}` : ""}${item.unit_name ? ` · per ${item.unit_name}` : ""} · MRP ${rupees(item.mrp)}` : ""}
         footer={<><Button variant="secondary" onClick={() => setItem(null)}>Cancel</Button><Button type="submit" loading={busy}>Save</Button></>}>
         <InputField label="Unit price (₹)" type="number" req min={0.01} step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} hint="Effective from today" />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -88,12 +84,12 @@ export default function Page() {
         </SelectField>
         {calc && <dl className="space-y-1 rounded-xl bg-brand-50/60 px-4 py-3 text-sm">
           {([["Unit price", calc.gross], ["Discount", -calc.discount], ["Taxable value", calc.taxable], ["GST", calc.gst], ["Net per unit", calc.net]] as [string, number][])
-            .map(([k, v]) => <div key={k} className="flex justify-between"><dt className="text-slate-500">{k}</dt><dd className="font-semibold text-ink">{money(v)}</dd></div>)}
+            .map(([k, v]) => <div key={k} className="flex justify-between"><dt className="text-slate-500">{k}</dt><dd className="font-semibold text-ink">{rupees(v)}</dd></div>)}
         </dl>}
         {err && <Alert>{err}</Alert>}
         {!!history.length && <div>
           <h3 className="mb-2 text-sm font-semibold text-ink">Rate history</h3>
-          <ul className="divide-y divide-brand-100 text-sm">{history.map((h) => <li key={h.id} className="flex justify-between py-2"><span>From {day(h.effective_from)}</span><span className="font-semibold">{money(h.sale_rate)} · {pct(h.discount_percent)}% off · GST {h.gst_inclusive ? "included" : "extra"}</span></li>)}</ul>
+          <ul className="divide-y divide-brand-100 text-sm">{history.map((h) => <li key={h.id} className="flex justify-between py-2"><span>From {dmy(h.effective_from)}</span><span className="font-semibold">{rupees(h.sale_rate)} · {pct(h.discount_percent)}% off · GST {h.gst_inclusive ? "included" : "extra"}</span></li>)}</ul>
         </div>}
       </Drawer>
     </div>

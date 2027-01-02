@@ -5,6 +5,9 @@ import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import BulkUpload from "@/components/BulkUpload";
 import { ActiveBadge, Alert, Badge, Button, Checkbox, Drawer, EmptyRow, IconButton, InputField, PageHeader, Pager, SearchBox, SelectField, TableWrap, Tabs } from "@/components/ui";
+import { useList } from "@/lib/useList";
+import { today } from "@/lib/format";
+import { ACTIVE_STATUSES } from "@/config/constants";
 
 type Data = Record<string, any>;
 type F = [key: string, label: string, required?: boolean, maxLength?: number];
@@ -17,7 +20,7 @@ const BANK: F[] = [["bank_name", "Bank name", true, 100], ["account_no", "Accoun
 const MODES = ["NEFT", "RTGS", "IMPS", "UPI", "Cheque"];
 const TABS = [{ key: "general", label: "General" }, { key: "address", label: "Addresses" }, { key: "contacts", label: "Contacts" }, { key: "banking", label: "Bank" }];
 
-const blank = (): Data => ({ name: "", vendor_type_id: "", status: "Active", onboarding_date: new Date().toLocaleDateString("en-CA"), reg_country: "India", contacts: [], banking: [] });
+const blank = (): Data => ({ name: "", vendor_type_id: "", status: "Active", onboarding_date: today(), reg_country: "India", contacts: [], banking: [] });
 
 export default function Page() {
   const toast = useToast();
@@ -27,9 +30,6 @@ export default function Page() {
   const [tab, setTab] = useState("general");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
 
   const load = useCallback(async () => {
     const [v, t] = await Promise.all([api("/vendors"), api("/vendor-types")]);
@@ -91,8 +91,7 @@ export default function Page() {
       {!ro && <Button variant="secondary" icon={Plus} onClick={() => set(list, [...modal!.data[list], { ...extra, is_primary: !modal!.data[list].length }])}>Add {noun.toLowerCase()}</Button>}
     </div>);
 
-  const filtered = (rows ?? []).filter((r) => [r.code, r.name, r.vendor_type_name, r.reg_city, r.gstin, r.status].join(" ").toLowerCase().includes(q.toLowerCase()));
-  const shown = filtered.slice((page - 1) * size, page * size);
+  const { q, search, shown, pager } = useList(rows, (r) => [r.code, r.name, r.vendor_type_name, r.reg_city, r.gstin, r.status].join(" "));
 
   return (
     <div>
@@ -101,7 +100,7 @@ export default function Page() {
         <Button icon={Plus} onClick={() => open("add")}>Add Vendor</Button>
       </PageHeader>
       {!modal && err && <Alert className="mb-4">{err}</Alert>}
-      <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Search vendor…" />
+      <SearchBox value={q} onChange={search} placeholder="Search vendor…" />
       <TableWrap>
         <table className="tbl">
           <thead><tr><th>Code</th><th>Vendor</th><th>Type</th><th>City</th><th>GSTIN</th><th>Status</th><th className="w-28 text-right">Action</th></tr></thead>
@@ -118,7 +117,7 @@ export default function Page() {
           </tbody>
         </table>
       </TableWrap>
-      <Pager total={filtered.length} page={page} size={size} setPage={setPage} setSize={setSize} />
+      <Pager {...pager} />
 
       <Drawer open={!!modal} onClose={() => setModal(null)} as="form" onSubmit={save}
         title={`${modal?.mode === "add" ? "Add" : modal?.mode === "edit" ? "Edit" : "View"} vendor`} subtitle={modal?.data.code}
@@ -133,7 +132,7 @@ export default function Page() {
                 <option value="">Select…</option>
                 {types.filter((t) => t.is_active || t.id === modal.data.vendor_type_id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </SelectField>
-              <SelectField label="Status" disabled={ro} value={modal.data.status} onChange={(e) => set("status", e.target.value)}><option>Active</option><option>Inactive</option></SelectField>
+              <SelectField label="Status" disabled={ro} value={modal.data.status} onChange={(e) => set("status", e.target.value)}>{ACTIVE_STATUSES.map((s) => <option key={s}>{s}</option>)}</SelectField>
               <InputField label="Onboarding date" type="date" disabled={ro} value={modal.data.onboarding_date ?? ""} onChange={(e) => set("onboarding_date", e.target.value)} />
             </div>
             {inputs(TAX, modal.data, set)}

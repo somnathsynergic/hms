@@ -8,16 +8,16 @@ import { useToast } from "@/components/Toast";
 import SearchSelect, { type Choice } from "@/components/SearchSelect";
 import PatientSearch from "@/components/PatientSearch";
 import IssueItemDetails from "@/components/IssueItemDetails";
-import { Alert, Button, IconButton, InputField, Modal, PageHeader, SelectField, TextareaField } from "@/components/ui";
+import { Alert, Button, IconButton, InputField, PageHeader, SelectField, TextareaField } from "@/components/ui";
+import ConfirmModal from "@/components/ConfirmModal";
+import { batchKey, batchLabel, FreeOf, freeStock, productChoice } from "@/components/stockLine";
+import { rupees } from "@/lib/format";
+import { CONTROLLED_SCHEDULES } from "@/config/constants";
 
 type Data = Record<string, any>;
 type Line = { key: number; product_id: number | null; batch: string; quantity: string; serial_no: string; batch_reason: string };
 
 const line = (key: number): Line => ({ key, product_id: null, batch: "", quantity: "", serial_no: "", batch_reason: "" });
-const CONTROLLED = ["H1", "X", "Narcotic"];
-const day = (v?: string) => (v ? v.split("-").reverse().join("-") : "—");
-const money = (v: unknown) => (v == null ? "—" : `₹${Number(v).toFixed(2)}`);
-const batchKey = (b: Data) => String(b.batch_id ?? "none");
 export default function Page() {
   const router = useRouter();
   const toast = useToast();
@@ -50,13 +50,7 @@ export default function Page() {
   const set = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const productOf = (l: Line) => products?.find((p) => p.id === l.product_id);
   const batchOf = (l: Line) => productOf(l)?.batches.find((b: Data) => batchKey(b) === l.batch);
-  /** Stock of the chosen batch that the other rows have not already taken. */
-  const free = (l: Line) => {
-    const b = batchOf(l);
-    if (!b) return 0;
-    const taken = lines.filter((x) => x.key !== l.key && x.product_id === l.product_id && x.batch === l.batch).reduce((s, x) => s + Number(x.quantity || 0), 0);
-    return Math.max(0, Number((Number(b.quantity) - taken).toFixed(3)));
-  };
+  const free = (l: Line) => freeStock(batchOf(l), l, lines);
 
   /** Price of a row, once its batch has a rate and a quantity is typed. */
   const amounts = (l: Line) => {
@@ -71,14 +65,14 @@ export default function Page() {
     return !!b?.expiry_date && !!first?.expiry_date && first.expiry_date < b.expiry_date && free({ ...l, batch: batchKey(first) }) > 0;
   };
   const needsSerial = (p?: Data) => !!p && (p.serial_tracked || p.implant);
-  const controlled = lines.some((l) => CONTROLLED.includes(productOf(l)?.drug_schedule));
+  const controlled = lines.some((l) => CONTROLLED_SCHEDULES.includes(productOf(l)?.drug_schedule));
   const implant = lines.some((l) => productOf(l)?.implant);
 
   const priced = lines.map(amounts).filter((a) => a !== null);
   const total = (k: "taxable" | "gst" | "net") => priced.reduce((s, a) => s + a[k], 0);
 
   const options: Choice[] = (products ?? []).map((p) => ({
-    id: p.id, label: [p.name, p.strength, p.size_spec].filter(Boolean).join(" "), search: `${p.code} ${p.generic_name ?? ""} ${p.model_number ?? ""}`,
+    ...productChoice(p),
     sub: [p.code, p.product_type === "medicine" ? "Medicine" : "Instrument", p.batches.length ? "In stock" : "Out of stock"].join(" · "),
   }));
 
@@ -141,11 +135,11 @@ export default function Page() {
                   onSelect={(c) => { const x = products?.find((y) => y.id === c?.id); set(l.key, { product_id: c?.id ?? null, batch: x?.batches.length ? batchKey(firstBatch(x)) : "", quantity: "", serial_no: "", batch_reason: "" }); }} />
                 <SelectField label="Batch no" req value={l.batch} disabled={!p?.batches.length} onChange={(e) => set(l.key, { batch: e.target.value })}>
                   <option value="">{p && !p.batches.length ? "Out of stock" : "Select…"}</option>
-                  {p?.batches.map((x: Data) => <option key={batchKey(x)} value={batchKey(x)}>{x.batch_no ?? "No batch"}{x.expiry_date ? ` · exp ${day(x.expiry_date)}` : ""} · {Number(x.quantity)} in stock</option>)}
+                  {p?.batches.map((x: Data) => <option key={batchKey(x)} value={batchKey(x)}>{batchLabel(x)}</option>)}
                 </SelectField>
                 <InputField label={p?.unit_name ? `Quantity (${p.unit_name})` : "Quantity"} req type="number" min={0.001} step="0.001" max={b ? free(l) : undefined} disabled={!b}
                   className={b ? "!pr-24" : ""}
-                  right={b && <span className="pointer-events-none block whitespace-nowrap rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-200">of {free(l)}</span>} value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} />
+                  right={b && <FreeOf free={free(l)} />} value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} />
                 <IconButton icon={Trash2} label="Remove item" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} />
               </div>
               {(skipped(l) || needsSerial(p)) && <div className="mt-3 grid gap-3 md:grid-cols-2">
@@ -161,7 +155,7 @@ export default function Page() {
       </div>
 
       {priced.length > 0 && <p className="mt-4 text-right text-sm text-slate-600">
-        Taxable {money(total("taxable"))} · GST {money(total("gst"))} · <b className="text-base text-ink">Total {money(total("net"))}</b>
+        Taxable {rupees(total("taxable"))} · GST {rupees(total("gst"))} · <b className="text-base text-ink">Total {rupees(total("net"))}</b>
         {priced.length < lines.length && <span className="block text-xs">Rows without a rate or quantity are not included.</span>}
       </p>}
 
@@ -172,10 +166,9 @@ export default function Page() {
         <Button type="submit">Issue items</Button>
       </div>
 
-      <Modal open={confirm} onClose={() => setConfirm(false)} title="Issue these items?"
-        footer={<><Button variant="secondary" onClick={() => setConfirm(false)}>Back</Button><Button loading={busy} onClick={issue}>Confirm issue</Button></>}>
-        <p className="text-sm text-slate-600">{lines.length} item{lines.length === 1 ? "" : "s"} for <b>{patient?.label}</b>. Stock will be reduced and the issue cannot be edited afterwards.</p>
-      </Modal>
+      <ConfirmModal open={confirm} onClose={() => setConfirm(false)} onConfirm={issue} busy={busy} title="Issue these items?" confirmLabel="Confirm issue">
+        {lines.length} item{lines.length === 1 ? "" : "s"} for <b>{patient?.label}</b>. Stock will be reduced and the issue cannot be edited afterwards.
+      </ConfirmModal>
     </form>
   );
 }

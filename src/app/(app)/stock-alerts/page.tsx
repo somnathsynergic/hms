@@ -3,9 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { Alert, Badge, Button, EmptyRow, InputField, PageHeader, SelectField, TableWrap } from "@/components/ui";
+import { dmy } from "@/lib/format";
 
 type Data = Record<string, any>;
-const day = (v?: string) => (v ? v.split("-").reverse().join("-") : "—");
 
 export default function Page() {
   const toast = useToast();
@@ -53,7 +53,7 @@ export default function Page() {
         <table className="tbl">
           <thead><tr><th>Status</th><th>Stock point</th><th>Product</th><th>Batch</th><th>Expiry</th><th className="text-right">Quantity</th></tr></thead>
           <tbody>
-            {data?.expiry.map((r, i) => <tr key={i}><td><Badge tone={r.band === "Expired" || r.days <= 30 ? "red" : "amber"}>{r.band}</Badge></td><td>{r.store_name}</td><td>{r.product_name}</td><td>{r.batch_no}</td><td>{day(r.expiry_date)}</td><td className="text-right">{Number(r.quantity)} {r.unit_name}</td></tr>)}
+            {data?.expiry.map((r, i) => <tr key={i}><td><Badge tone={r.band === "Expired" || r.days <= 30 ? "red" : "amber"}>{r.band}</Badge></td><td>{r.store_name}</td><td>{r.product_name}</td><td>{r.batch_no}</td><td>{dmy(r.expiry_date)}</td><td className="text-right">{Number(r.quantity)} {r.unit_name}</td></tr>)}
             {!data?.expiry.length && <EmptyRow cols={6} loading={!data && !err} />}
           </tbody>
         </table>

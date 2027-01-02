@@ -5,15 +5,15 @@ import { Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import SearchSelect, { type Choice } from "@/components/SearchSelect";
-import { Alert, Button, FileInput, IconButton, InputField, Modal, PageHeader, SelectField, TextareaField } from "@/components/ui";
+import { Alert, Button, FileInput, IconButton, InputField, PageHeader, SelectField, TextareaField } from "@/components/ui";
+import ConfirmModal from "@/components/ConfirmModal";
+import { batchKey, batchLabel, FreeOf, freeStock, productChoice } from "@/components/stockLine";
 
 type Data = Record<string, any>;
 type Line = { key: number; product_id: number | null; batch: string; quantity: string };
 
 const REASONS = ["Expired", "Broken or physically damaged", "Leakage or spillage", "Contaminated or sterility lost", "Storage or cold-chain failure", "Recalled by manufacturer", "Lost or missing", "Others"];
 const line = (key: number): Line => ({ key, product_id: null, batch: "", quantity: "" });
-const day = (v?: string) => (v ? v.split("-").reverse().join("-") : "—");
-const batchKey = (b: Data) => String(b.batch_id ?? "none");
 
 export default function Page() {
   const router = useRouter();
@@ -38,16 +38,10 @@ export default function Page() {
   const set = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const productOf = (l: Line) => products?.find((p) => p.id === l.product_id);
   const batchOf = (l: Line) => productOf(l)?.batches.find((b: Data) => batchKey(b) === l.batch);
-  /** Stock of the chosen batch that the other rows have not already taken. */
-  const free = (l: Line) => {
-    const b = batchOf(l);
-    if (!b) return 0;
-    const taken = lines.filter((x) => x.key !== l.key && x.product_id === l.product_id && x.batch === l.batch).reduce((s, x) => s + Number(x.quantity || 0), 0);
-    return Math.max(0, Number((Number(b.quantity) - taken).toFixed(3)));
-  };
+  const free = (l: Line) => freeStock(batchOf(l), l, lines);
   // only products that have stock can be damaged
   const options: Choice[] = (products ?? []).filter((p) => p.batches.length).map((p) => ({
-    id: p.id, label: [p.name, p.strength, p.size_spec].filter(Boolean).join(" "), search: `${p.code} ${p.generic_name ?? ""} ${p.model_number ?? ""}`,
+    ...productChoice(p),
     sub: `${p.code} · ${p.product_type === "medicine" ? "Medicine" : "Instrument"}`,
   }));
 
@@ -93,11 +87,11 @@ export default function Page() {
                 onSelect={(c) => { const x = products?.find((y) => y.id === c?.id); set(l.key, { product_id: c?.id ?? null, batch: x?.batches.length === 1 ? batchKey(x.batches[0]) : "", quantity: "" }); }} />
               <SelectField label="Batch no" req value={l.batch} disabled={!p} onChange={(e) => set(l.key, { batch: e.target.value })}>
                 <option value="">Select…</option>
-                {p?.batches.map((x: Data) => <option key={batchKey(x)} value={batchKey(x)}>{x.batch_no ?? "No batch"}{x.expiry_date ? ` · exp ${day(x.expiry_date)}` : ""} · {Number(x.quantity)} in stock</option>)}
+                {p?.batches.map((x: Data) => <option key={batchKey(x)} value={batchKey(x)}>{batchLabel(x)}</option>)}
               </SelectField>
               <InputField label={p?.unit_name ? `Quantity (${p.unit_name})` : "Quantity"} req type="number" min={0.001} step="0.001" max={b ? free(l) : undefined} disabled={!b}
                 className={b ? "!pr-24" : ""}
-                  right={b && <span className="pointer-events-none block whitespace-nowrap rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold text-brand-700 ring-1 ring-brand-200">of {free(l)}</span>} value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} />
+                  right={b && <FreeOf free={free(l)} />} value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} />
               <IconButton icon={Trash2} label="Remove item" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} />
             </div>);
         })}
@@ -117,10 +111,9 @@ export default function Page() {
         <Button type="submit">Save</Button>
       </div>
 
-      <Modal open={confirm} onClose={() => setConfirm(false)} title="Write off these items?"
-        footer={<><Button variant="secondary" onClick={() => setConfirm(false)}>Back</Button><Button loading={busy} onClick={save}>Confirm</Button></>}>
-        <p className="text-sm text-slate-600">Stock will be reduced for {lines.length} item{lines.length === 1 ? "" : "s"}. This entry cannot be edited afterwards.</p>
-      </Modal>
+      <ConfirmModal open={confirm} onClose={() => setConfirm(false)} onConfirm={save} busy={busy} title="Write off these items?">
+        Stock will be reduced for {lines.length} item{lines.length === 1 ? "" : "s"}. This entry cannot be edited afterwards.
+      </ConfirmModal>
     </form>
   );
 }

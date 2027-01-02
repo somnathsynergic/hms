@@ -4,14 +4,16 @@ import { Eye, Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { Alert, Badge, Button, Drawer, EmptyRow, IconButton, InputField, PageHeader, Pager, SelectField, TableWrap, TextareaField } from "@/components/ui";
+import { useList } from "@/lib/useList";
+import { dmyStamp, today } from "@/lib/format";
+import { REQUISITION_TONE } from "@/config/constants";
 
 type Data = Record<string, any>;
-const TONE: Record<string, string> = { Raised: "amber", "Part sent": "amber", Sent: "blue", Received: "green", Rejected: "red", Cancelled: "slate" };
-const day = (v?: string) => (v ? new Date(v).toLocaleDateString("en-GB").replaceAll("/", "-") : "—");
 
 export default function Page() {
   const toast = useToast();
   const [rows, setRows] = useState<Data[] | null>(null);
+  const { shown, pager } = useList(rows);
   const [stores, setStores] = useState<Data[]>([]);
   const [products, setProducts] = useState<Data[]>([]);
   const [stock, setStock] = useState<Data[]>([]);
@@ -22,8 +24,6 @@ export default function Page() {
   const [reason, setReason] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
 
   const load = useCallback(() => api("/requisitions").then(setRows), []);
   useEffect(() => {
@@ -61,8 +61,7 @@ export default function Page() {
 
   const canSend = view && ["Raised", "Part sent"].includes(view.status);
   const waiting = (view?.transfers ?? []).filter((x: Data) => x.received == null);
-  const today = new Date().toLocaleDateString("en-CA");
-  const batches = (productId: number) => stock.filter((s) => Number(s.quantity) > 0 && !s.is_blocked && !(s.expiry_date && s.expiry_date < today) && products.find((p) => p.id === productId)?.code === s.code);
+  const batches = (productId: number) => stock.filter((s) => Number(s.quantity) > 0 && !s.is_blocked && !(s.expiry_date && s.expiry_date < today()) && products.find((p) => p.id === productId)?.code === s.code);
 
   return (
     <div>
@@ -74,15 +73,15 @@ export default function Page() {
         <table className="tbl">
           <thead><tr><th>Number</th><th>Date</th><th>Asked by</th><th>Asked from</th><th>Items</th><th>Shortfall</th><th>Status</th><th className="text-right">Action</th></tr></thead>
           <tbody>
-            {(rows ?? []).slice((page - 1) * size, page * size).map((r) => (
-              <tr key={r.id}><td className="font-semibold text-brand-700">{r.req_no}</td><td>{day(r.created_at)}</td><td>{r.to_store}</td><td>{r.from_store}</td><td>{r.items_count}</td>
-                <td>{Number(r.shortfall) ? <Badge tone="red">{Number(r.shortfall)}</Badge> : "—"}</td><td><Badge tone={TONE[r.status]}>{r.status}</Badge></td>
+            {shown.map((r) => (
+              <tr key={r.id}><td className="font-semibold text-brand-700">{r.req_no}</td><td>{dmyStamp(r.created_at)}</td><td>{r.to_store}</td><td>{r.from_store}</td><td>{r.items_count}</td>
+                <td>{Number(r.shortfall) ? <Badge tone="red">{Number(r.shortfall)}</Badge> : "—"}</td><td><Badge tone={REQUISITION_TONE[r.status]}>{r.status}</Badge></td>
                 <td className="text-right"><IconButton icon={Eye} label="Open" onClick={() => open(r.id)} /></td></tr>))}
             {!rows?.length && <EmptyRow cols={8} loading={!rows && !err} />}
           </tbody>
         </table>
       </TableWrap>
-      <Pager total={rows?.length ?? 0} page={page} size={size} setPage={setPage} setSize={setSize} />
+      <Pager {...pager} />
 
       <Drawer open={!!draft} onClose={() => setDraft(null)} title="New requisition" as="form" onSubmit={raise}
         footer={<><Button variant="secondary" onClick={() => setDraft(null)}>Cancel</Button><Button type="submit" loading={busy}>Raise</Button></>}>
@@ -122,7 +121,7 @@ export default function Page() {
                     const key = `${i.id}:${s.batch_id ?? "none"}`;
                     return (
                       <label key={s.id} className="flex items-center justify-between gap-3">
-                        <span>{s.batch_no ?? "No batch"}{s.expiry_date ? ` · exp ${day(s.expiry_date)}` : ""} · {Number(s.quantity)} in stock</span>
+                        <span>{s.batch_no ?? "No batch"}{s.expiry_date ? ` · exp ${dmyStamp(s.expiry_date)}` : ""} · {Number(s.quantity)} in stock</span>
                         <input className="input !w-28" type="number" min={0} max={Math.min(pending, Number(s.quantity))} step="0.001" value={send[key] ?? ""} onChange={(e) => setSend({ ...send, [key]: e.target.value })} />
                       </label>);
                   })}

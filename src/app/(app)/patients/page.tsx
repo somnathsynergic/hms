@@ -4,15 +4,16 @@ import Link from "next/link";
 import { Eye, UserPlus, Zap } from "lucide-react";
 import { api } from "@/lib/api";
 import { Alert, Badge, Button, EmptyRow, InputField, Modal, PageHeader, Pager, SearchBox, SelectField, TableWrap } from "@/components/ui";
+import { useList } from "@/lib/useList";
+import { GENDERS } from "@/config/constants";
 
 export default function Patients() {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<any[] | null>(null);
+  const { shown, setPage, pager } = useList(rows);
   const [err, setErr] = useState("");
   const [quick, setQuick] = useState<any>(null);
   const [busy, setBusy] = useState(false);
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
   useEffect(() => {
     const t = setTimeout(() => api(`/patients?q=${encodeURIComponent(q)}`).then(setRows).catch((e) => setErr(e.message)), 250);
     return () => clearTimeout(t);
@@ -37,7 +38,7 @@ export default function Patients() {
         <table className="tbl">
           <thead><tr>{["LSM ID", "UHID", "Patient", "Gender", "Age", "Mobile", "Registered", "Status"].map((h) => <th key={h}>{h}</th>)}<th className="w-20 text-right">Action</th></tr></thead>
           <tbody>
-            {(rows ?? []).slice((page - 1) * size, page * size).map((p) => (
+            {shown.map((p) => (
               <tr key={p.id}>
                 <td><Link className="font-semibold text-brand-700 hover:underline" href={`/patients/${p.id}`}>{p.lsm_patient_id}</Link></td>
                 <td>{p.hospital_uhid || "—"}</td><td className="font-medium text-slate-900">{p.title} {p.first_name} {p.last_name}</td>
@@ -49,7 +50,7 @@ export default function Patients() {
           </tbody>
         </table>
       </TableWrap>
-      <Pager total={rows?.length ?? 0} page={page} size={size} setPage={setPage} setSize={setSize} />
+      <Pager {...pager} />
 
       <Modal open={!!quick} onClose={() => setQuick(null)} as="form" onSubmit={saveQuick} title="Quick register" subtitle="Emergency patient — complete the record later."
         footer={<><Button variant="secondary" onClick={() => setQuick(null)}>Cancel</Button><Button type="submit" loading={busy}>Save</Button></>}>
@@ -57,7 +58,7 @@ export default function Patients() {
           <InputField label="Hospital UHID (optional)" value={quick.hospital_uhid} onChange={(e) => sq("hospital_uhid", e.target.value)} />
           <InputField label="Name" value={quick.first_name} onChange={(e) => sq("first_name", e.target.value)} />
           <div className="grid grid-cols-2 gap-4">
-            <SelectField label="Gender" req value={quick.gender} onChange={(e) => sq("gender", e.target.value)}><option>Male</option><option>Female</option><option>Transgender</option></SelectField>
+            <SelectField label="Gender" req value={quick.gender} onChange={(e) => sq("gender", e.target.value)}>{GENDERS.map((g) => <option key={g}>{g}</option>)}</SelectField>
             <InputField label="Approx. age (yrs)" req type="number" min={0} value={quick.age_years} onChange={(e) => sq("age_years", e.target.value)} /></div>
           <InputField label="Mobile (optional)" maxLength={10} pattern="\d{10}" title="10 digits" inputMode="numeric" value={quick.mobile} onChange={(e) => sq("mobile", e.target.value)} />
           {err && <Alert>{err}</Alert>}</>}

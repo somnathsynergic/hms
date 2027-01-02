@@ -1,4 +1,4 @@
-/** Preview of the line price. Mirrors app/pricing.py in the API, which calculates the saved amounts. */
+/** Preview of the line price. Mirrors app/shared/pricing.py in the API, which calculates the saved amounts. */
 const paise = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
 /** A percentage for display, to two decimals at most. */

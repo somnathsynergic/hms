@@ -1,8 +1,6 @@
 "use client";
-import dynamic from "next/dynamic";
-import { PageLoader } from "@/components/PageLoader";
 import { ActiveBadge } from "@/components/ui";
-const CrudPage = dynamic(() => import("@/components/CrudPage"), { loading: () => <PageLoader /> });
+import CrudPage from "@/components/LazyCrudPage";
 
 export default function Page() {
   return <CrudPage title="Staff Category" endpoint="/staff-categories" eyebrow="HRMS" subtitle="Groups of medical staff, such as Doctor, Nurse, Allied Health, Pharmacy and Support"

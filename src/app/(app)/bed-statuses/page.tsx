@@ -1,7 +1,5 @@
 "use client";
-import dynamic from "next/dynamic";
-import { PageLoader } from "@/components/PageLoader";
-const CrudPage = dynamic(() => import("@/components/CrudPage"), { loading: () => <PageLoader /> });
+import CrudPage from "@/components/LazyCrudPage";
 import { ActiveBadge, Badge } from "@/components/ui";
 
 const COLORS = [["green", "Green"], ["red", "Red"], ["amber", "Amber"], ["blue", "Blue"], ["slate", "Grey"]];

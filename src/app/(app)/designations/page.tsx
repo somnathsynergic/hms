@@ -1,9 +1,7 @@
 "use client";
-import dynamic from "next/dynamic";
 import { api } from "@/lib/api";
-import { PageLoader } from "@/components/PageLoader";
 import { ActiveBadge, Badge } from "@/components/ui";
-const CrudPage = dynamic(() => import("@/components/CrudPage"), { loading: () => <PageLoader /> });
+import CrudPage from "@/components/LazyCrudPage";
 
 export default function Page() {
   return <CrudPage title="Designation" endpoint="/designations" eyebrow="HRMS" subtitle="Job designations under each staff category"

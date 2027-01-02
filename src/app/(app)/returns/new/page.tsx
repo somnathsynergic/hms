@@ -5,10 +5,11 @@ import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import type { Choice } from "@/components/SearchSelect";
 import PatientSearch from "@/components/PatientSearch";
-import { Alert, Button, Modal, PageHeader, SelectField, TableWrap, TextareaField } from "@/components/ui";
+import { Alert, Button, PageHeader, SelectField, TableWrap, TextareaField } from "@/components/ui";
+import ConfirmModal from "@/components/ConfirmModal";
+import { dmy } from "@/lib/format";
 
 type Data = Record<string, any>;
-const day = (v?: string) => (v ? v.split("-").reverse().join("-") : "—");
 
 export default function Page() {
   const router = useRouter();
@@ -64,7 +65,7 @@ export default function Page() {
         {patient && bills && <div className="max-w-xl">
           <SelectField label="Bill" req value={billId} disabled={!bills.length} onChange={(e) => chooseBill(e.target.value)}
             hint={bills.length ? undefined : "This patient has no bill with items left to return"}>
-            <option value="">Select…</option>{bills.map((b) => <option key={b.id} value={b.id}>{b.issue_no} · {day(b.issue_date)} · {b.items_count} item{b.items_count === 1 ? "" : "s"}</option>)}
+            <option value="">Select…</option>{bills.map((b) => <option key={b.id} value={b.id}>{b.issue_no} · {dmy(b.issue_date)} · {b.items_count} item{b.items_count === 1 ? "" : "s"}</option>)}
           </SelectField>
         </div>}
       </div>
@@ -75,7 +76,7 @@ export default function Page() {
             <thead><tr><th>Product</th><th>Batch</th><th>Expiry</th><th className="text-right">Issued</th><th className="text-right">Already returned</th><th className="w-36">Return quantity</th><th className="w-48">Condition</th><th className="w-48">Reason</th></tr></thead>
             <tbody>{items.map((i) => (
               <tr key={i.issue_item_id}>
-                <td>{i.product_name}</td><td>{i.batch_no || "—"}</td><td>{day(i.expiry_date)}</td>
+                <td>{i.product_name}</td><td>{i.batch_no || "—"}</td><td>{dmy(i.expiry_date)}</td>
                 <td className="text-right">{Number(i.issued)} {i.unit_name}</td><td className="text-right">{Number(i.returned)}</td>
                 <td><input className="input" type="number" aria-label={`Return quantity of ${i.product_name}`} min={0} step="0.001" max={Number(i.returnable)} disabled={!Number(i.returnable)}
                   placeholder={`Up to ${Number(i.returnable)}`} value={qty[i.issue_item_id] ?? ""} onChange={(e) => setQty((q) => ({ ...q, [i.issue_item_id]: e.target.value }))} /></td>
@@ -94,10 +95,9 @@ export default function Page() {
         <Button type="submit">Save return</Button>
       </div>
 
-      <Modal open={confirm} onClose={() => setConfirm(false)} title="Save this return?"
-        footer={<><Button variant="secondary" onClick={() => setConfirm(false)}>Back</Button><Button loading={busy} onClick={save}>Confirm</Button></>}>
-        <p className="text-sm text-slate-600">{chosen.length} item{chosen.length === 1 ? "" : "s"} from <b>{patient?.label}</b> will be returned. This entry cannot be edited afterwards.</p>
-      </Modal>
+      <ConfirmModal open={confirm} onClose={() => setConfirm(false)} onConfirm={save} busy={busy} title="Save this return?">
+        {chosen.length} item{chosen.length === 1 ? "" : "s"} from <b>{patient?.label}</b> will be returned. This entry cannot be edited afterwards.
+      </ConfirmModal>
     </form>
   );
 }

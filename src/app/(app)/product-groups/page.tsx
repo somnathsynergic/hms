@@ -1,9 +1,7 @@
 "use client";
-import dynamic from "next/dynamic";
 import { api } from "@/lib/api";
-import { PageLoader } from "@/components/PageLoader";
 import { ActiveBadge } from "@/components/ui";
-const CrudPage = dynamic(() => import("@/components/CrudPage"), { loading: () => <PageLoader /> });
+import CrudPage from "@/components/LazyCrudPage";
 const label = (x: any) => (x.is_active ? x.name : `${x.name} (inactive)`);
 
 export default function Page() {

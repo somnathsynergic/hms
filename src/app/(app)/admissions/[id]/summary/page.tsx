@@ -6,13 +6,14 @@ import { Printer } from "lucide-react";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { Alert, Badge, Button, InputField, Modal, PageHeader, TextareaField } from "@/components/ui";
+import AllergyBanner from "@/components/AllergyBanner";
+import { dateTime } from "@/lib/format";
 
 type Data = Record<string, any>;
 const FIELDS = [
   ["diagnosis", "Diagnosis", true], ["procedure_done", "Procedure", false], ["course", "Course in hospital", true],
   ["medicines", "Medicines", false], ["advice", "Advice", true], ["follow_up", "Follow-up", false],
 ] as const;
-const when = (v?: string | null) => (v ? new Date(v).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—");
 
 export default function SummaryPage() {
   const { id } = useParams<{ id: string }>();
@@ -43,7 +44,7 @@ export default function SummaryPage() {
   const a = data.admission, h = data.hospital, final = !!data.summary.is_final;
   const facts = [
     ["Patient", a.patient_name], ["Age / gender", `${a.age ?? "—"} / ${a.gender ?? "—"}`], ["Patient ID", a.lsm_patient_id], ["UHID", a.hospital_uhid ?? "—"],
-    ["IP number", a.ip_number], ["Consultant", a.doctor_name], ["Admitted", when(a.admitted_at)], ["Discharged", when(a.discharged_at)],
+    ["IP number", a.ip_number], ["Consultant", a.doctor_name], ["Admitted", dateTime(a.admitted_at)], ["Discharged", dateTime(a.discharged_at)],
     ["Discharge type", a.discharge_type ?? "—"],
   ];
 
@@ -54,10 +55,10 @@ export default function SummaryPage() {
           <Link href="/admissions" className="btn-secondary">Back</Link>
           <Button variant="secondary" icon={Printer} disabled={dirty} title={dirty ? "Save before printing" : undefined} onClick={() => window.print()}>Print</Button>
         </PageHeader>
-        {a.known_allergies === "Yes" && <div className="mb-4 rounded-lg bg-red-600 px-4 py-3 text-sm font-medium text-white">ALLERGY: {(a.allergy_details as Data[]).map((x) => x.allergen).join(", ")}</div>}
+        {a.known_allergies === "Yes" && <AllergyBanner allergies={a.allergy_details} brief className="mb-4" />}
         <div className="mb-4 flex items-center gap-3 text-sm text-slate-500">
           <Badge tone={final ? "green" : "amber"}>{final ? "Final" : "Draft"}</Badge>
-          {final && <span>Finalised {when(data.summary.finalised_at)} by {data.summary.finalised_by}</span>}
+          {final && <span>Finalised {dateTime(data.summary.finalised_at)} by {data.summary.finalised_by}</span>}
         </div>
       </div>
 
@@ -90,7 +91,7 @@ export default function SummaryPage() {
       {!!data.history.length && <div className="mt-8 max-w-3xl print:hidden">
         <h3 className="mb-2 text-sm font-semibold text-ink">Earlier versions</h3>
         {(data.history as Data[]).map((v) => <details key={v.id} className="border-t border-brand-100 py-2 text-sm">
-          <summary className="cursor-pointer">Amended {when(v.reopened_at)} by {v.reopened_by}: {v.reason}</summary>
+          <summary className="cursor-pointer">Amended {dateTime(v.reopened_at)} by {v.reopened_by}: {v.reason}</summary>
           {FIELDS.map(([k, label]) => v.content[k] && <div key={k} className="mt-2"><b className="text-xs">{label}</b><p className="whitespace-pre-wrap">{v.content[k]}</p></div>)}
         </details>)}
       </div>}

@@ -1,9 +1,9 @@
 import { Badge } from "@/components/ui";
 import { pct } from "@/lib/price";
+import { dmy, rupeesGrouped, today } from "@/lib/format";
+import { CONTROLLED_SCHEDULES } from "@/config/constants";
 
 type Data = Record<string, any>;
-const day = (v: string) => v.split("-").reverse().join("-");
-const money = (v: unknown) => `₹${Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const Fact = ({ label, children, note, tone = "text-ink" }: { label: string; children: React.ReactNode; note?: string; tone?: string }) => (
   <div className="rounded-xl bg-white px-3 py-2 ring-1 ring-brand-100">
@@ -16,7 +16,7 @@ const Fact = ({ label, children, note, tone = "text-ink" }: { label: string; chi
 /** What the chosen product and batch are, shown under an issue row. `amounts` is set once a quantity is typed. */
 export default function IssueItemDetails({ product: p, batch: b, amounts: a }: { product: Data; batch?: Data; amounts: Data | null }) {
   // whole days from today, both taken as calendar dates
-  const left = b?.expiry_date ? Math.round((Date.parse(b.expiry_date) - Date.parse(new Date().toLocaleDateString("en-CA"))) / 86400000) : null;
+  const left = b?.expiry_date ? Math.round((Date.parse(b.expiry_date) - Date.parse(today())) / 86400000) : null;
   const expiryTone = left == null ? "text-ink" : left <= 30 ? "text-red-600" : left <= 90 ? "text-amber-700" : "text-emerald-700";
   const mrp = b?.batch_mrp ?? p.mrp;
   const about = [
@@ -28,7 +28,7 @@ export default function IssueItemDetails({ product: p, batch: b, amounts: a }: {
         <span className="text-sm font-semibold text-ink">{p.name}</span>
         <span className="text-xs text-slate-500">{p.code}</span>
         <Badge tone="blue">{p.product_type === "medicine" ? "Medicine" : "Instrument"}</Badge>
-        {p.drug_schedule && <Badge tone={["H1", "X", "Narcotic"].includes(p.drug_schedule) ? "red" : "amber"}>{p.drug_schedule === "Narcotic" ? "Narcotic" : `Schedule ${p.drug_schedule}`}</Badge>}
+        {p.drug_schedule && <Badge tone={CONTROLLED_SCHEDULES.includes(p.drug_schedule) ? "red" : "amber"}>{p.drug_schedule === "Narcotic" ? "Narcotic" : `Schedule ${p.drug_schedule}`}</Badge>}
         {p.implant && <Badge tone="red">Implant</Badge>}
         {p.serial_tracked && <Badge tone="slate">Serial tracked</Badge>}
       </div>
@@ -37,16 +37,16 @@ export default function IssueItemDetails({ product: p, batch: b, amounts: a }: {
       </dl>}
       <dl className="grid grid-cols-2 gap-2 p-4 sm:grid-cols-3 lg:grid-cols-6">
         <Fact label="Batch" note={b ? `${Number(b.quantity)} ${p.unit_name ?? ""} in stock` : undefined}>{b ? b.batch_no ?? "No batch" : "—"}</Fact>
-        <Fact label="Expiry" tone={expiryTone} note={left == null ? undefined : left === 0 ? "Expires today" : `${left} day${left === 1 ? "" : "s"} left`}>{b?.expiry_date ? day(b.expiry_date) : "—"}</Fact>
-        <Fact label="MRP">{mrp == null ? "—" : money(mrp)}</Fact>
+        <Fact label="Expiry" tone={expiryTone} note={left == null ? undefined : left === 0 ? "Expires today" : `${left} day${left === 1 ? "" : "s"} left`}>{b?.expiry_date ? dmy(b.expiry_date) : "—"}</Fact>
+        <Fact label="MRP">{rupeesGrouped(mrp, 2)}</Fact>
         <Fact label="Unit price" tone={b && b.sale_rate == null ? "text-amber-700" : "text-ink"} note={b?.sale_rate == null ? undefined : b.gst_inclusive ? "GST included" : "GST extra"}>
-          {!b ? "—" : b.sale_rate == null ? "Not set" : money(b.sale_rate)}</Fact>
+          {!b ? "—" : b.sale_rate == null ? "Not set" : rupeesGrouped(b.sale_rate, 2)}</Fact>
         <Fact label="Discount">{b?.sale_rate == null ? "—" : `${pct(b.discount_percent)}%`}</Fact>
         <Fact label="GST">{`${Number(p.gst_rate)}%`}</Fact>
       </dl>
       {a && <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-1 border-t border-brand-100 bg-white px-4 py-2.5 text-xs text-slate-500">
-        <span>Discount {money(a.discount)}</span><span>Taxable {money(a.taxable)}</span><span>GST {money(a.gst)}</span>
-        <span className="text-base font-bold text-ink">Net {money(a.net)}</span>
+        <span>Discount {rupeesGrouped(a.discount, 2)}</span><span>Taxable {rupeesGrouped(a.taxable, 2)}</span><span>GST {rupeesGrouped(a.gst, 2)}</span>
+        <span className="text-base font-bold text-ink">Net {rupeesGrouped(a.net, 2)}</span>
       </div>}
     </div>
   );

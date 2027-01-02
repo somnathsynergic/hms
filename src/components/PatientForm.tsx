@@ -2,11 +2,12 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
-import * as O from "@/lib/patientOptions";
+import * as O from "@/config/constants";
 import { repeated } from "@/lib/repeated";
-import { AlertTriangle, CalendarClock, FileText, HeartPulse, IdCard, MapPin, Pencil, Phone, Plus, Share2, ShieldPlus, Trash2, User } from "lucide-react";
+import { CalendarClock, FileText, HeartPulse, IdCard, MapPin, Pencil, Phone, Plus, Share2, ShieldPlus, Trash2, User } from "lucide-react";
 import { Alert, Button, Field, FileInput, Input, PageHeader, Select, Tabs, Textarea } from "@/components/ui";
 import { useToast } from "@/components/Toast";
+import AllergyBanner from "@/components/AllergyBanner";
 
 const TABS = [
   { key: "0", label: "Identification", icon: IdCard }, { key: "1", label: "Personal", icon: User }, { key: "2", label: "Contact & Address", icon: MapPin },
@@ -109,7 +110,7 @@ export default function PatientForm({ id }: { id?: number }) {
         {meta?.incomplete_registration && <span className="badge-amber">Incomplete registration</span>}
         {id && !edit && <Button icon={Pencil} onClick={() => setEdit(true)}>Edit</Button>}
       </PageHeader>
-      {f.known_allergies === "Yes" && <div className="mb-4 flex items-center gap-3 rounded-lg bg-red-600 px-4 py-3 text-sm font-medium text-white"><AlertTriangle className="size-5" />ALLERGY: {f.allergy_details.map((a: any) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ""}`).join(", ")}</div>}
+      {f.known_allergies === "Yes" && <AllergyBanner allergies={f.allergy_details} className="mb-4" />}
       <Tabs className="mb-5" tabs={id ? TABS : TABS.slice(0, 8)} value={String(tab)} onChange={(k) => setTab(Number(k))} />
       <form onSubmit={(e) => { e.preventDefault(); save(); }} className="rounded-2xl p-6 ring-1 ring-brand-100">
         <fieldset key={tab} disabled={ro} className="animate-fade-in grid gap-5 md:grid-cols-3 [&>*]:min-w-0">

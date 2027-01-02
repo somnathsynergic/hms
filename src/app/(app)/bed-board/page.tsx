@@ -6,6 +6,8 @@ import { api } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { useAuth } from "@/components/AuthProvider";
 import { Alert, Badge, Button, InputField, Modal, PageHeader, SelectField, StatCard, TextareaField } from "@/components/ui";
+import { localDateTime } from "@/lib/format";
+import { BED_BOARD_REFRESH_MS } from "@/config/constants";
 
 type Data = Record<string, any>;
 type Act = { kind: "allot" | "transfer" | "block"; bed: Data; pick: string; at: string; reason: string };
@@ -17,7 +19,6 @@ const STATES = [
   { key: "Blocked", tone: "slate", card: "ring-slate-300", icon: Lock, stat: "bg-slate-100 text-slate-600" },
 ];
 const when = (v?: string | null) => (v ? new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
-const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 export default function BedBoard() {
   const { tenant } = useAuth();
@@ -31,7 +32,7 @@ export default function BedBoard() {
   const load = useCallback(() => api("/bed-board").then(setData), []);
   useEffect(() => {
     load().catch((e) => setErr(e.message));
-    const timer = setInterval(() => { load().catch(() => {}); }, 30000); // other wards change it too
+    const timer = setInterval(() => { load().catch(() => {}); }, BED_BOARD_REFRESH_MS); // other wards change it too
     return () => clearInterval(timer);
   }, [load]);
 
@@ -47,7 +48,7 @@ export default function BedBoard() {
   };
   const simple = (bed: Data, action: "ready" | "unblock") =>
     run(() => api(`/bed-board/${bed.id}/${action}`, { method: "POST", body: {} }), action === "ready" ? `Bed ${bed.bed_no} is free` : `Bed ${bed.bed_no} unblocked. Mark it ready when it is`);
-  const start = (kind: Act["kind"], bed: Data) => { setErr(""); setAct({ kind, bed, pick: "", at: local(new Date()), reason: "" }); };
+  const start = (kind: Act["kind"], bed: Data) => { setErr(""); setAct({ kind, bed, pick: "", at: localDateTime(new Date()), reason: "" }); };
   const submit = (e: React.FormEvent) => {
     e.preventDefault(); if (!act) return;
     if (act.kind === "block") run(() => api(`/bed-board/${act.bed.id}/block`, { method: "POST", body: { reason: act.reason } }), `Bed ${act.bed.bed_no} blocked`);
@@ -57,7 +58,7 @@ export default function BedBoard() {
 
   return (
     <div>
-      <PageHeader title="Bed board" subtitle={`Beds of ${tenant?.name ?? "this hospital"}, refreshed every 30 seconds`} eyebrow="Clinical">
+      <PageHeader title="Bed board" subtitle={`Beds of ${tenant?.name ?? "this hospital"}, refreshed every ${BED_BOARD_REFRESH_MS / 1000} seconds`} eyebrow="Clinical">
         <Button variant="secondary" icon={RefreshCw} onClick={() => { setErr(""); load().catch((e) => setErr(e.message)); }}>Refresh</Button>
       </PageHeader>
       {!act && err && <Alert className="mb-4">{err}</Alert>}
@@ -127,7 +128,7 @@ export default function BedBoard() {
             <option value="">Select…</option>{free.map((b) => <option key={b.id} value={b.id}>{b.ward_name} ({b.ward_type}) / {b.bed_no}</option>)}</SelectField>}
           {act.kind === "block"
             ? <TextareaField label="Reason" req value={act.reason} onChange={(e) => setAct({ ...act, reason: e.target.value })} />
-            : <InputField label="From date and time" type="datetime-local" req max={local(new Date())} value={act.at} onChange={(e) => setAct({ ...act, at: e.target.value })} />}
+            : <InputField label="From date and time" type="datetime-local" req max={localDateTime(new Date())} value={act.at} onChange={(e) => setAct({ ...act, at: e.target.value })} />}
           {err && <Alert>{err}</Alert>}
         </>}
       </Modal>

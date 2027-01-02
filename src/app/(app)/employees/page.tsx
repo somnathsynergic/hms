@@ -1,9 +1,8 @@
 "use client";
-import dynamic from "next/dynamic";
 import { api } from "@/lib/api";
-import { PageLoader } from "@/components/PageLoader";
 import { Badge } from "@/components/ui";
-const CrudPage = dynamic(() => import("@/components/CrudPage"), { loading: () => <PageLoader /> });
+import CrudPage from "@/components/LazyCrudPage";
+import { ACTIVE_STATUSES } from "@/config/constants";
 
 export default function Page() {
   return <CrudPage title="Employee" endpoint="/employees" eyebrow="HRMS" subtitle="Doctors, nurses and other staff working at the selected tenant"
@@ -24,6 +23,6 @@ export default function Page() {
       cat: async () => (await api("/staff-categories?active_only=true")).map((c: any) => ({ value: c.id, label: c.name })),
       desig: async () => (await api("/designations")).map((d: any) => ({ value: d.id, label: d.name, parent: d.staff_category_id })),
       title: async () => ["Dr.", "Mr.", "Ms.", "Mrs.", "Sr."].map((v) => ({ value: v, label: v })),
-      status: async () => ["Active", "Inactive"].map((v) => ({ value: v, label: v })),
+      status: async () => ACTIVE_STATUSES.map((v) => ({ value: v, label: v })),
     }} />;
 }
