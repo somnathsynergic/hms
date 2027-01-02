@@ -28,7 +28,7 @@ export default function SearchSelect({ label, value, options, onSelect, onQuery,
       <Input leftIcon={Search} aria-label={label} role="combobox" aria-expanded={open} autoFocus={autoFocus} placeholder={placeholder} value={open ? q : value?.label ?? ""}
         onFocus={() => { setOpen(true); setQ(""); setAt(0); onQuery?.(""); }} onBlur={() => setOpen(false)} onKeyDown={key}
         onChange={(e) => { setOpen(true); setQ(e.target.value); setAt(0); onQuery?.(e.target.value); }}
-        right={value ? <button type="button" aria-label={`Clear ${label}`} onClick={() => onSelect(null)} className="text-slate-400 hover:text-brand-600"><X className="size-4" /></button> : undefined} />
+        right={value ? <button type="button" aria-label={`Clear ${label}`} onClick={() => onSelect(null)} className="touch inline-flex items-center justify-center text-slate-400 hover:text-brand-600"><X className="size-4" /></button> : undefined} />
       {open && (
         <ul role="listbox" className="absolute z-40 mt-1 max-h-72 w-full overflow-y-auto rounded-2xl bg-white p-1.5 shadow-xl ring-1 ring-brand-100">
           {shown.map((o, i) => (

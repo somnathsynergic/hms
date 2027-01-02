@@ -1,8 +1,8 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, plainError } from "@/lib/api";
 import { priceLine } from "@/lib/price";
 import { useToast } from "@/components/Toast";
 import SearchSelect, { type Choice } from "@/components/SearchSelect";
@@ -10,6 +10,7 @@ import PatientSearch from "@/components/PatientSearch";
 import IssueItemDetails from "@/components/IssueItemDetails";
 import { Alert, Button, IconButton, InputField, PageHeader, SelectField, TextareaField } from "@/components/ui";
 import ConfirmModal from "@/components/ConfirmModal";
+import OpdPrescription, { type Prescription } from "@/components/opd/OpdPrescription";
 import { batchKey, batchLabel, FreeOf, freeStock, productChoice } from "@/components/stockLine";
 import { rupees } from "@/lib/format";
 import { CONTROLLED_SCHEDULES } from "@/config/constants";
@@ -19,6 +20,13 @@ type Line = { key: number; product_id: number | null; batch: string; quantity: s
 
 const line = (key: number): Line => ({ key, product_id: null, batch: "", quantity: "", serial_no: "", batch_reason: "" });
 export default function Page() {
+  return <Suspense><NewIssue /></Suspense>; // the address is read with useSearchParams
+}
+
+function NewIssue() {
+  const opdVisit = useSearchParams().get("opd_visit"); // set by opening a prescription on the OPD tab
+  const [rx, setRx] = useState<Prescription | null>(null);
+  const filled = useRef(false);
   const router = useRouter();
   const toast = useToast();
   const [products, setProducts] = useState<Data[] | null>(null);
@@ -26,11 +34,11 @@ export default function Page() {
   const [stay, setStay] = useState<Data | null | undefined>(undefined); // the open admission; null = not admitted
   useEffect(() => {
     setStay(undefined);
-    if (!patient) return;
+    if (!patient || opdVisit) return;
     let current = true;
     api(`/admissions?patient_id=${patient.id}`).then((r) => { if (current) setStay(r.find((a: Data) => a.status === "Admitted") ?? null); }).catch((e) => setErr(e.message));
     return () => { current = false; };
-  }, [patient]);
+  }, [patient, opdVisit]);
   const [lines, setLines] = useState<Line[]>([line(0)]);
   const [stores, setStores] = useState<Data[]>([]);
   const [doctors, setDoctors] = useState<Data[]>([]);
@@ -46,6 +54,12 @@ export default function Page() {
   const loadProducts = useCallback(() => api(`/issue-products${store ? `?store_id=${store}` : ""}`).then(setProducts).catch((e) => setErr(e.message)), [store]);
   useEffect(() => { loadProducts(); }, [loadProducts]);
   useEffect(() => { Promise.all([api("/stores"), api("/admissions/options")]).then(([s, o]) => { setStores(s); setDoctors(o.doctors); }).catch((e) => setErr(e.message)); }, []);
+
+  useEffect(() => {
+    if (!opdVisit) return;
+    api<Prescription>(`/opd/prescriptions/${opdVisit}`).then((r) => { setRx(r); setPatient({ id: r.patient_id, label: r.patient_name }); })
+      .catch((e) => setErr(plainError(e, "The prescription could not be opened.")));
+  }, [opdVisit]);
 
   const set = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const productOf = (l: Line) => products?.find((p) => p.id === l.product_id);
@@ -71,10 +85,21 @@ export default function Page() {
   const priced = lines.map(amounts).filter((a) => a !== null);
   const total = (k: "taxable" | "gst" | "net") => priced.reduce((s, a) => s + a[k], 0);
 
-  const options: Choice[] = (products ?? []).map((p) => ({
+  // against a prescription only its medicines can be chosen
+  const prescribed = rx && new Set(rx.items.map((i) => i.product_id));
+  const options: Choice[] = (products ?? []).filter((p) => !opdVisit || prescribed?.has(p.id)).map((p) => ({
     ...productChoice(p),
     sub: [p.code, p.product_type === "medicine" ? "Medicine" : "Instrument", p.batches.length ? "In stock" : "Out of stock"].join(" · "),
   }));
+
+  useEffect(() => {
+    if (!rx || !products || filled.current) return;
+    filled.current = true;
+    const rows = [...new Set(rx.items.filter((i) => !i.issued).map((i) => i.product_id))]
+      .map((id) => products.find((p) => p.id === id)).filter((p): p is Data => !!p?.batches.length)
+      .map((p) => ({ ...line(nextKey.current++), product_id: p.id as number, batch: batchKey(firstBatch(p)!) }));
+    if (rows.length) setLines(rows);
+  }, [rx, products]);
 
   const review = (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
@@ -87,7 +112,7 @@ export default function Page() {
     if (s >= 0) return setErr(`Item ${s + 1}: issue one at a time, with its serial number`);
     const f = lines.findIndex((l) => skipped(l) && l.batch_reason.trim().length < 3);
     if (f >= 0) return setErr(`Item ${f + 1}: an earlier batch expires first. Choose it, or give a reason`);
-    if (controlled && !prescriber) return setErr("Select the prescriber for the controlled medicine");
+    if (controlled && !rx && !prescriber) return setErr("Select the prescriber for the controlled medicine");
     if (implant && !surgeon) return setErr("Select the surgeon for the implant");
     setConfirm(true);
   };
@@ -95,20 +120,20 @@ export default function Page() {
     setBusy(true); setErr("");
     try {
       const saved = await api("/issues", { method: "POST", body: {
-        patient_id: patient!.id, remarks: remarks || null, store_id: store ? Number(store) : null,
-        prescriber_id: prescriber ? Number(prescriber) : null, surgeon_id: surgeon ? Number(surgeon) : null,
+        patient_id: patient!.id, opd_visit_id: rx?.visit_id ?? null, remarks: remarks || null, store_id: store ? Number(store) : null,
+        prescriber_id: rx ? rx.doctor_id : prescriber ? Number(prescriber) : null, surgeon_id: surgeon ? Number(surgeon) : null,
         items: lines.map((l) => ({ product_id: l.product_id, batch_id: l.batch === "none" ? null : Number(l.batch), quantity: Number(l.quantity),
           serial_no: l.serial_no || null, batch_reason: skipped(l) ? l.batch_reason : null })),
       } });
       toast(`${saved.issue_no}: items issued`);
-      router.push("/issues");
+      router.push(opdVisit ? "/issues?tab=opd" : "/issues");
     } catch (x) { setErr((x as Error).message); setBusy(false); setConfirm(false); loadProducts(); }
   };
 
   return (
     <form onSubmit={review}>
       <PageHeader title="Issue Items" subtitle="Issue medicines and instruments to a patient. Stock is reduced when you confirm." eyebrow="Inventory" crumb="New" />
-      <PatientSearch value={patient} onSelect={setPatient} onError={setErr} />
+      {opdVisit ? rx && <OpdPrescription rx={rx} products={products} /> : <PatientSearch value={patient} onSelect={setPatient} onError={setErr} />}
       {stay && <p className="mt-2 text-sm font-medium text-ink">Admission: IP {stay.ip_number}{stay.bed_name ? ` · ${stay.bed_name}` : ""} · {stay.doctor_name}</p>}
       {stay === null && <Alert kind="warn" className="mt-2 max-w-xl">This patient has no open admission. Items can be issued only to an admitted patient, or to a quick registration whose first admission is not entered yet.</Alert>}
 
@@ -116,7 +141,7 @@ export default function Page() {
         <SelectField label="Issue from" value={store} onChange={(e) => { setStore(e.target.value); setLines([line(nextKey.current++)]); }}>
           {stores.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.is_default ? "" : s.id}>{s.name}</option>)}
         </SelectField>
-        {controlled && <SelectField label="Prescriber" req value={prescriber} onChange={(e) => setPrescriber(e.target.value)} hint="Entered in the drug register">
+        {controlled && !opdVisit && <SelectField label="Prescriber" req value={prescriber} onChange={(e) => setPrescriber(e.target.value)} hint="Entered in the drug register">
           <option value="">Select…</option>{doctors.map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}</SelectField>}
         {implant && <SelectField label="Surgeon" req value={surgeon} onChange={(e) => setSurgeon(e.target.value)}>
           <option value="">Select…</option>{doctors.map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}</SelectField>}
@@ -137,7 +162,7 @@ export default function Page() {
                   <option value="">{p && !p.batches.length ? "Out of stock" : "Select…"}</option>
                   {p?.batches.map((x: Data) => <option key={batchKey(x)} value={batchKey(x)}>{batchLabel(x)}</option>)}
                 </SelectField>
-                <InputField label={p?.unit_name ? `Quantity (${p.unit_name})` : "Quantity"} req type="number" min={0.001} step="0.001" max={b ? free(l) : undefined} disabled={!b}
+                <InputField autoFocus={!!opdVisit && l.key === lines[0].key} label={p?.unit_name ? `Quantity (${p.unit_name})` : "Quantity"} req type="number" min={0.001} step="0.001" max={b ? free(l) : undefined} disabled={!b}
                   className={b ? "!pr-24" : ""}
                   right={b && <FreeOf free={free(l)} />} value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} />
                 <IconButton icon={Trash2} label="Remove item" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} />
@@ -151,7 +176,7 @@ export default function Page() {
         })}
       </div>
       <div className="mt-3">
-        <Button variant="secondary" icon={Plus} onClick={() => setLines((ls) => [...ls, line(nextKey.current++)])}>Add item</Button>
+        <Button variant="secondary" icon={Plus} disabled={!!opdVisit && lines.length >= options.length} onClick={() => setLines((ls) => [...ls, line(nextKey.current++)])}>Add item</Button>
       </div>
 
       {priced.length > 0 && <p className="mt-4 text-right text-sm text-slate-600">
@@ -162,12 +187,13 @@ export default function Page() {
       <div className="mt-6"><TextareaField label="Remarks" value={remarks} onChange={(e) => setRemarks(e.target.value)} /></div>
       {err && <Alert className="mt-4">{err}</Alert>}
       <div className="mt-6 flex justify-end gap-2">
-        <Button variant="secondary" onClick={() => router.push("/issues")}>Cancel</Button>
-        <Button type="submit">Issue items</Button>
+        <Button variant="secondary" onClick={() => router.push(opdVisit ? "/issues?tab=opd" : "/issues")}>Cancel</Button>
+        <Button type="submit" disabled={!!opdVisit && !rx}>Issue items</Button>
       </div>
 
       <ConfirmModal open={confirm} onClose={() => setConfirm(false)} onConfirm={issue} busy={busy} title="Issue these items?" confirmLabel="Confirm issue">
         {lines.length} item{lines.length === 1 ? "" : "s"} for <b>{patient?.label}</b>. Stock will be reduced and the issue cannot be edited afterwards.
+        {rx && lines.some((l) => rx.items.some((i) => i.product_id === l.product_id && i.issued > 0)) && <b className="mt-2 block text-red-700">Some of this was already issued for this visit.</b>}
       </ConfirmModal>
     </form>
   );

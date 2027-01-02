@@ -1,16 +1,24 @@
 "use client";
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Eye, Plus } from "lucide-react";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Eye, List, Plus, Stethoscope } from "lucide-react";
 import { api } from "@/lib/api";
 import { pct } from "@/lib/price";
-import { Alert, Button, Drawer, EmptyRow, IconButton, PageHeader, Pager, SearchBox, TableWrap } from "@/components/ui";
+import { Alert, Button, Drawer, EmptyRow, IconButton, PageHeader, Pager, SearchBox, TableWrap, Tabs } from "@/components/ui";
 import { useList } from "@/lib/useList";
+import { useAuth } from "@/components/AuthProvider";
+import OpdPrescriptionList from "@/components/opd/OpdPrescriptionList";
 import { dmy, rupees } from "@/lib/format";
 
 type Data = Record<string, any>;
 
 export default function Page() {
+  return <Suspense><Issues /></Suspense>; // the address is read with useSearchParams
+}
+
+function Issues() {
+  const opdRights = useAuth().opd.OPD_ISSUE;
+  const tab = useSearchParams().get("tab") === "opd" && opdRights?.view ? "opd" : "all";
   const router = useRouter();
   const [rows, setRows] = useState<Data[] | null>(null);
   const [issue, setIssue] = useState<Data | null>(null);
@@ -26,14 +34,17 @@ export default function Page() {
         <Button icon={Plus} onClick={() => router.push("/issues/new")}>New issue</Button>
       </PageHeader>
       {err && <Alert className="mb-4">{err}</Alert>}
+      {opdRights?.view && <Tabs className="mb-4" value={tab} onChange={(k) => router.replace(k === "opd" ? "/issues?tab=opd" : "/issues")}
+        tabs={[{ key: "all", label: "All issues", icon: List }, { key: "opd", label: "OPD prescriptions", icon: Stethoscope }]} />}
+      {tab === "opd" ? <OpdPrescriptionList canIssue={!!opdRights?.add} /> : <>
       <SearchBox value={q} onChange={search} placeholder="Search issue or patient…" />
       <TableWrap>
         <table className="tbl">
-          <thead><tr><th>Issue no</th><th>Date</th><th>Patient</th><th>UHID</th><th>IP number</th><th>Items</th><th className="w-28 text-right">Action</th></tr></thead>
+          <thead><tr><th>Issue no</th><th>Date</th><th>Patient</th><th>UHID</th><th>IP number / OPD visit</th><th>Items</th><th className="w-28 text-right">Action</th></tr></thead>
           <tbody>
             {shown.map((r) => (
               <tr key={r.id}>
-                <td className="font-semibold text-brand-700">{r.issue_no}</td><td>{dmy(r.issue_date)}</td><td>{r.patient_name}</td><td>{r.hospital_uhid}</td><td>{r.ip_number ?? "—"}</td><td>{r.items_count}</td>
+                <td className="font-semibold text-brand-700">{r.issue_no}</td><td>{dmy(r.issue_date)}</td><td>{r.patient_name}</td><td>{r.hospital_uhid}</td><td>{r.ip_number ?? (r.opd_visit_no ? `OPD ${r.opd_visit_no}` : "—")}</td><td>{r.items_count}</td>
                 <td className="text-right"><IconButton icon={Eye} label="View" onClick={() => view(r.id)} /></td>
               </tr>))}
             {(!rows || !shown.length) && <EmptyRow cols={7} loading={!rows && !err} />}
@@ -41,9 +52,10 @@ export default function Page() {
         </table>
       </TableWrap>
       <Pager {...pager} />
+      </>}
 
       <Drawer open={!!issue} onClose={() => setIssue(null)} title={issue?.issue_no ?? ""}
-        subtitle={issue ? `${dmy(issue.issue_date)} · ${issue.patient_name} · UHID ${issue.hospital_uhid ?? "—"}${issue.ip_number ? ` · IP ${issue.ip_number}` : ""}` : ""}
+        subtitle={issue ? `${dmy(issue.issue_date)} · ${issue.patient_name} · UHID ${issue.hospital_uhid ?? "—"}${issue.ip_number ? ` · IP ${issue.ip_number}` : ""}${issue.opd_visit_no ? ` · OPD ${issue.opd_visit_no}` : ""}` : ""}
         footer={<Button variant="secondary" onClick={() => setIssue(null)}>Close</Button>}>
         {issue && <>
           <TableWrap>
