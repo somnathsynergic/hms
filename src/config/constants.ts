@@ -4,6 +4,8 @@
 export const PAGE_SIZE = 10;
 export const PAGE_SIZES = [10, 25, 50, 100];
 export const BED_BOARD_REFRESH_MS = 30_000;
+export const LIVE_REFRESH_MS = 15_000; // OPD live lists, while the tab is visible
+export const DOCTOR_CHIPS_MAX = 6; // more doctors than this are offered as a list
 
 // ---- choices
 export const PAYER_TYPES = ["Ayushman Bharat", "Medical insurance", "Direct cash"]; // backend: PAYER_TYPES
@@ -19,6 +21,7 @@ export const REQUISITION_TONE: Record<string, Tone> = { Raised: "amber", "Part s
 export const DAMAGE_TONE: Record<string, Tone> = { Approved: "green", Pending: "amber", Rejected: "red" };
 export const COUNT_TONE: Record<string, Tone> = { Approved: "green", Draft: "amber", Cancelled: "slate" };
 export const APPOINTMENT_TONE: Record<string, Tone> = { Booked: "blue", "Checked in": "green", Cancelled: "slate", "No-show": "amber" };
+export const VISIT_TONE: Record<string, Tone> = { Waiting: "amber", "In consultation": "blue", Completed: "green", Cancelled: "slate" };
 export const PERIOD_TONE: Record<string, Tone> = { Current: "green", Upcoming: "amber", Ended: "slate", Inactive: "slate" };
 export const STOCK_IN_STATUS: Record<string, { label: string; tone: Tone }> = {
   DRAFT: { label: "Draft", tone: "amber" }, FINAL: { label: "Finalized", tone: "green" }, REVERSED: { label: "Reversed", tone: "red" },
