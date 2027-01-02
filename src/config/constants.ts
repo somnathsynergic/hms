@@ -59,6 +59,9 @@ export const VITALS = [
 ] as const;
 export type VitalKey = (typeof VITALS)[number]["key"];
 
+export const CONSULTATION_TEXT_MAX = 4000; // backend: CONSULTATION_TEXT_MAX
+export const DIAGNOSIS_MAX = 1000; // backend: DIAGNOSIS_MAX
+
 // ---- OPD menu rights (backend: OPD_SCREENS)
 export type OpdScreen = "DOCTOR_SCHEDULE" | "APPOINTMENTS_DESK" | "VITALS" | "CONSULTATION" | "PRESCRIPTION" | "TEST_ORDERS" | "OPD_ISSUE" | "TEST_LIST";
 export type OpdRights = Partial<Record<OpdScreen, { view: boolean; add: boolean; edit: boolean }>>;

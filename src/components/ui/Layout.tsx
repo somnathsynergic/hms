@@ -4,16 +4,16 @@ import { usePathname } from "next/navigation";
 import { ChevronRight, Home } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-const LABELS: Record<string, string> = { dashboard: "Dashboard", patients: "Patients", new: "Register", tenants: "Tenant", departments: "Department", wards: "Ward", beds: "Bed", "bed-statuses": "Bed Status", "bed-categories": "Bed Category", "payment-categories": "Payment Category", schemes: "Scheme", "staff-categories": "Staff Category", designations: "Designation", employees: "Employee", profile: "Profile", vendors: "Vendor", manufacturers: "Manufacturer", products: "Product", categories: "Category", subcategories: "Subcategory", "product-groups": "Group", units: "Unit", opd: "OPD", appointments: "Appointments", desk: "OPD desk", vitals: "Vitals", doctor: "My patients", "doctor-schedule": "Doctor schedule", tests: "Test list", "stock-in": "Stock In", stock: "Current Stock", "sale-rates": "Item Sale Rate", issues: "Issue Items", damage: "Damage", returns: "Return" };
+const LABELS: Record<string, string> = { dashboard: "Dashboard", patients: "Patients", new: "Register", tenants: "Tenant", departments: "Department", wards: "Ward", beds: "Bed", "bed-statuses": "Bed Status", "bed-categories": "Bed Category", "payment-categories": "Payment Category", schemes: "Scheme", "staff-categories": "Staff Category", designations: "Designation", employees: "Employee", profile: "Profile", vendors: "Vendor", manufacturers: "Manufacturer", products: "Product", categories: "Category", subcategories: "Subcategory", "product-groups": "Group", units: "Unit", opd: "OPD", visits: "Consultation", appointments: "Appointments", desk: "OPD desk", vitals: "Vitals", doctor: "My patients", "doctor-schedule": "Doctor schedule", tests: "Test list", "stock-in": "Stock In", stock: "Current Stock", "sale-rates": "Item Sale Rate", issues: "Issue Items", damage: "Damage", returns: "Return" };
 const GROUP: Record<string, string> = { patients: "Clinical", tenants: "Masters", departments: "Masters", wards: "Masters", beds: "Masters", "bed-statuses": "Masters", "bed-categories": "Masters", "payment-categories": "Masters", schemes: "Masters", "staff-categories": "HRMS", designations: "HRMS", employees: "HRMS", vendors: "Masters", manufacturers: "Masters", products: "Masters", categories: "Masters", subcategories: "Masters", "product-groups": "Masters", units: "Masters", "stock-in": "Inventory", stock: "Inventory", "sale-rates": "Inventory", issues: "Inventory", damage: "Inventory", returns: "Inventory", "doctor-schedule": "OPD", tests: "OPD" };
 
 export function Breadcrumb({ last }: { last?: string }) {
   const parts = usePathname().split("/").filter(Boolean);
   const crumbs: { label: string; href?: string }[] = [];
   if (GROUP[parts[0]]) crumbs.push({ label: GROUP[parts[0]] });
-  parts.forEach((p, i) => crumbs.push({ label: i === parts.length - 1 && last ? last : LABELS[p] ?? p, href: i < parts.length - 1 && p !== "opd" ? "/" + parts.slice(0, i + 1).join("/") : undefined }));
+  parts.forEach((p, i) => crumbs.push({ label: i === parts.length - 1 && last ? last : LABELS[p] ?? p, href: i < parts.length - 1 && p !== "opd" && p !== "visits" ? "/" + parts.slice(0, i + 1).join("/") : undefined }));
   return (
-    <nav className="flex items-center gap-2 text-[13px] text-slate-500">
+    <nav className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-slate-500">
       <Link href="/dashboard" className="flex items-center gap-1.5 hover:text-brand-700"><Home className="size-3.5" />Home</Link>
       {crumbs.map((c, i) => (
         <span key={i} className="flex items-center gap-2"><ChevronRight className="size-3.5 text-slate-300" />

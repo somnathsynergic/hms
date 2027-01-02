@@ -8,15 +8,10 @@ import { Alert, Button, Drawer, InputField, Modal, Skeleton, TextareaField } fro
 import { dateTime } from "@/lib/format";
 import { VITALS, type VitalKey } from "@/config/constants";
 import type { Visit } from "./types";
+import { vitalsText, type VitalsEntry } from "./vitalsText";
 
-type Entry = Record<VitalKey, number | null> & { id: number; recorded_at: string; created_by: string | null; is_cancelled: boolean; cancel_reason: string | null };
-type Detail = { allergy_details: { allergen: string; reaction?: string | null }[]; known_allergies: string | null; vitals: Entry[] };
+type Detail = { allergy_details: { allergen: string; reaction?: string | null }[]; known_allergies: string | null; vitals: VitalsEntry[] };
 type Typed = Partial<Record<VitalKey, string>>;
-
-const reading = (v: Entry) => [
-  v.bp_systolic != null && `BP ${v.bp_systolic}/${v.bp_diastolic}`,
-  ...VITALS.filter((f) => !f.key.startsWith("bp_") && v[f.key] != null).map((f) => `${f.label} ${v[f.key]}${f.key === "pain_score" ? "/10" : f.unit === "%" ? "%" : ` ${f.unit}`}`),
-].filter(Boolean).join(" · ");
 
 /** Vitals of one visit: a form for a new entry and the entries already made. Mount it to open it. */
 export default function VitalsDrawer({ visit, canAdd, onClose, onSaved }: { visit: Visit; canAdd: boolean; onClose: () => void; onSaved: () => void }) {
@@ -83,7 +78,7 @@ export default function VitalsDrawer({ visit, canAdd, onClose, onSaved }: { visi
             <ul className="divide-y divide-brand-100 text-sm">
               {detail.vitals.map((v) => (
                 <li key={v.id} className="py-3">
-                  <div className={v.is_cancelled ? "text-slate-500 line-through" : "text-ink"}>{reading(v)}</div>
+                  <div className={v.is_cancelled ? "text-slate-500 line-through" : "text-ink"}>{vitalsText(v)}</div>
                   <div className="text-xs text-slate-500">{dateTime(v.recorded_at)}{v.created_by && ` by ${v.created_by}`}</div>
                   {v.is_cancelled ? <div className="text-xs text-slate-600">Cancelled: {v.cancel_reason}</div>
                     : canAdd && <Button variant="secondary" size="sm" className="mt-2" onClick={() => { setErr(""); setWrong({ id: v.id, reason: "" }); }}>Cancel this entry</Button>}
