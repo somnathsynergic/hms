@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { ChevronsUpDown, Eye, Pencil, Plus } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, plainError } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import BulkUpload from "@/components/BulkUpload";
 import { Alert, Button, Checkbox, Drawer, EmptyRow, IconButton, InputField, PageHeader, Pager, SearchBox, SelectField, TableWrap, TextareaField } from "@/components/ui";
@@ -12,10 +12,10 @@ export type FieldDef = { key: string; label: string; type?: "text" | "number" | 
 export type Col = { key: string; label: string; render?: (r: any) => React.ReactNode };
 type Props = {
   title: string; subtitle?: string; eyebrow?: string; endpoint: string; cols: Col[]; fields: FieldDef[]; defaults: Record<string, any>;
-  optionSources?: Record<string, () => Promise<Opt[]>>; onChanged?: () => void; canAdd?: boolean;
+  optionSources?: Record<string, () => Promise<Opt[]>>; onChanged?: () => void; canAdd?: boolean; canEdit?: boolean; bulk?: boolean; heading?: string; empty?: string;
 };
 
-export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoint, cols, fields, defaults, optionSources = {}, onChanged, canAdd = true }: Props) {
+export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoint, cols, fields, defaults, optionSources = {}, onChanged, canAdd = true, canEdit = true, bulk = true, heading, empty }: Props) {
   const toast = useToast();
   const [rows, setRows] = useState<any[] | null>(null);
   const [opts, setOpts] = useState<Record<string, Opt[]>>({});
@@ -26,14 +26,16 @@ export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoin
   const { q, search, shown, pager } = useList(rows, (r) => JSON.stringify(Object.values(r)),
     (list) => (sort ? [...list].sort((a, b) => String(a[sort.k] ?? "").localeCompare(String(b[sort.k] ?? ""), undefined, { numeric: true }) * sort.d) : list));
 
+  const loadFailed = (e: unknown) => setErr(plainError(e, "The list could not be loaded."));
   const load = useCallback(async () => {
     setRows(await api(endpoint));
+    setErr("");
     const o: Record<string, Opt[]> = {};
     for (const [k, fn] of Object.entries(optionSources)) o[k] = await fn();
     setOpts(o);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [endpoint]);
-  useEffect(() => { load().catch((e) => setErr(e.message)); }, [load]);
+  useEffect(() => { load().catch(loadFailed); }, [load]);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); if (!modal) return; setErr(""); setBusy(true);
@@ -51,7 +53,7 @@ export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoin
       else await api(`${endpoint}/${modal.data.id}`, { method: "PUT", body });
       toast(`${title} ${modal.mode === "add" ? "created" : "updated"} successfully`);
       setModal(null); await load(); onChanged?.();
-    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+    } catch (x) { setErr(plainError(x, "This could not be saved. Try again.")); } finally { setBusy(false); }
   };
   const set = (k: string, v: any) => setModal((m) => {
     if (!m) return m;
@@ -64,11 +66,11 @@ export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoin
 
   return (
     <div>
-      <PageHeader title={`${title} Master`} subtitle={subtitle} eyebrow={eyebrow}>
-        {canAdd && <BulkUpload kind={endpoint.slice(1)} onDone={() => { load().catch((e) => setErr(e.message)); onChanged?.(); }} />}
+      <PageHeader title={heading ?? `${title} Master`} subtitle={subtitle} eyebrow={eyebrow}>
+        {canAdd && bulk && <BulkUpload kind={endpoint.slice(1)} onDone={() => { load().catch(loadFailed); onChanged?.(); }} />}
         {canAdd && <Button icon={Plus} onClick={() => open("add", { ...defaults })}>Add {title}</Button>}
       </PageHeader>
-      {!modal && err && <Alert className="mb-4">{err}</Alert>}
+      {!modal && err && <Alert className="mb-4">{err} {!rows && <button type="button" className="touch ml-2 font-semibold underline" onClick={() => load().catch(loadFailed)}>Try again</button>}</Alert>}
       <SearchBox value={q} onChange={search} placeholder={`Search ${title.toLowerCase()}…`} />
       <TableWrap>
         <table className="tbl">
@@ -82,9 +84,9 @@ export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoin
                 {cols.map((c, i) => <td key={c.key} className={i === 0 ? "font-semibold text-brand-700" : ""}>{c.render ? c.render(r) : String(r[c.key] ?? "—")}</td>)}
                 <td className="whitespace-nowrap text-right"><span className="inline-flex gap-1.5">
                   <IconButton icon={Eye} label="View" onClick={() => open("view", { ...r })} />
-                  <IconButton icon={Pencil} label="Edit" onClick={() => open("edit", { ...r })} /></span></td>
+                  {canEdit && <IconButton icon={Pencil} label="Edit" onClick={() => open("edit", { ...r })} />}</span></td>
               </tr>))}
-            {(!rows || !shown.length) && <EmptyRow cols={cols.length + 1} loading={!rows} />}
+            {(!rows || !shown.length) && <EmptyRow cols={cols.length + 1} loading={!rows && !err}>{!rows ? "Not loaded" : rows.length ? undefined : empty}</EmptyRow>}
           </tbody>
         </table>
       </TableWrap>

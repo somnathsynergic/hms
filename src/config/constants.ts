@@ -59,6 +59,8 @@ export const VITALS = [
 ] as const;
 export type VitalKey = (typeof VITALS)[number]["key"];
 
+export const TEST_TYPES = ["Laboratory", "Radiology"] as const; // backend: TEST_TYPES
+export const TEST_ORDER_TONE: Record<string, Tone> = { Ordered: "blue", Cancelled: "slate" };
 export const CONSULTATION_TEXT_MAX = 4000; // backend: CONSULTATION_TEXT_MAX
 export const DIAGNOSIS_MAX = 1000; // backend: DIAGNOSIS_MAX
 

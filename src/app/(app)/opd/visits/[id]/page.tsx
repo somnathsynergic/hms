@@ -8,6 +8,7 @@ import { useToast } from "@/components/Toast";
 import AllergyBanner from "@/components/AllergyBanner";
 import ConfirmModal from "@/components/ConfirmModal";
 import VitalsDone from "@/components/opd/VitalsDone";
+import TestOrders, { type TestOrder } from "@/components/opd/TestOrders";
 import { vitalsText, type VitalsEntry } from "@/components/opd/vitalsText";
 import type { Visit } from "@/components/opd/types";
 import { Alert, Badge, Button, InputField, PageHeader, Skeleton, TextareaField } from "@/components/ui";
@@ -20,7 +21,7 @@ type Detail = Visit & {
   visit_date: string; known_allergies: string | null; allergy_details: { allergen: string; reaction?: string | null }[]; vitals: VitalsEntry[];
   mine: boolean; notes_hidden: boolean; nothing_recorded?: boolean; consultation?: Consultation | null;
   addenda?: { id: number; note: string; created_by: string; created_at: string }[];
-  medical_history?: { condition: string; since_year: number | null; remarks: string | null }[]; current_medications?: string | null; smoking_alcohol?: string | null;
+  tests?: TestOrder[]; medical_history?: { condition: string; since_year: number | null; remarks: string | null }[]; current_medications?: string | null; smoking_alcohol?: string | null;
 };
 type Form = { complaint: string; diagnosis: string; advice: string; follow_up_date: string };
 
@@ -43,6 +44,7 @@ function ConsultationScreen({ id }: { id: number }) {
   const [fieldErr, setFieldErr] = useState(false); // sign was tried with a required field empty
   const [busy, setBusy] = useState("");
   const [confirm, setConfirm] = useState(false);
+  const [picked, setPicked] = useState(false); // a test is chosen but not ordered yet
 
   const load = useCallback(() => api<Detail>(`/opd/visits/${id}`).then((d) => {
     setV(d); setForm(formOf(d.consultation)); setSaved({ form: formOf(d.consultation), at: d.consultation?.updated_at ?? null }); setLoadErr(""); setErr("");
@@ -50,7 +52,7 @@ function ConsultationScreen({ id }: { id: number }) {
   useEffect(() => { load(); }, [load]);
 
   const dirty = JSON.stringify(form) !== JSON.stringify(saved.form);
-  const leaving = useLeaveWarning(dirty || !!note.trim());
+  const leaving = useLeaveWarning(dirty || picked || !!note.trim());
 
   const writing = !!v?.mine && v.status === "In consultation" && !!rights?.edit;
   const body = () => ({ ...form, follow_up_date: form.follow_up_date || null, updated_at: saved.at });
@@ -73,6 +75,7 @@ function ConsultationScreen({ id }: { id: number }) {
   const askToSign = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.complaint.trim() || !form.diagnosis.trim()) { setFieldErr(true); setErr("Enter the complaint and the diagnosis before signing."); return; }
+    if (picked) { setErr("A test is chosen but not ordered. Press Order test, or clear it."); return; }
     setErr(""); setConfirm(true);
   };
   const sign = async () => {
@@ -95,6 +98,10 @@ function ConsultationScreen({ id }: { id: number }) {
       {loadErr ? <Alert>{loadErr} <button type="button" className="touch ml-2 font-semibold underline" onClick={() => { setLoadErr(""); load(); }}>Try again</button></Alert> : <Skeleton className="!h-64 w-full" />}
     </div>
   );
+
+  // only the orders change on screen, so typed notes stay as they are
+  const testsChanged = (tests: TestOrder[]) => { setErr(""); setV((x) => x && { ...x, tests, nothing_recorded: x.nothing_recorded && !tests.length }); };
+  const tests = v.tests && <TestOrders visitId={id} patient={v.patient_name} orders={v.tests} canOrder={writing} onChange={testsChanged} onPicked={setPicked} />;
 
   const readings = v.vitals.filter((x) => !x.is_cancelled);
   const text = (key: "complaint" | "diagnosis" | "advice", label: string, max: number, req?: boolean) => (
@@ -139,6 +146,7 @@ function ConsultationScreen({ id }: { id: number }) {
                 {text("diagnosis", "Diagnosis", DIAGNOSIS_MAX, true)}
                 {text("advice", "Advice", CONSULTATION_TEXT_MAX)}
                 <InputField label="Follow-up date" type="date" className="max-w-56" min={v.visit_date} value={form.follow_up_date} onChange={(e) => setForm((f) => ({ ...f, follow_up_date: e.target.value }))} />
+                {tests}
                 {err && <Alert>{err} {err.includes("someone else") && <button type="button" className="touch ml-2 font-semibold underline" onClick={load}>Drop mine and load the saved version</button>}</Alert>}
                 <div className="flex flex-wrap items-center gap-3 border-t border-brand-100 pt-4">
                   {v.nothing_recorded && !dirty && <Button variant="ghost" loading={busy === "undo"} onClick={() => act("undo", `/opd/visits/${id}/undo-start`, "Back to waiting")}>Opened by mistake: back to waiting</Button>}
@@ -154,6 +162,7 @@ function ConsultationScreen({ id }: { id: number }) {
               {shownText("Advice", c.advice)}
               {shownText("Follow-up date", c.follow_up_date && dmy(c.follow_up_date))}
             </div>}
+            {!writing && (!!v.tests?.length || !!c) && tests}
 
             {!!v.addenda?.length && <section aria-label="Added notes">
               <h2 className="mb-2 text-sm font-semibold text-ink">Notes added after signing</h2>

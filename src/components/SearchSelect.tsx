@@ -7,8 +7,8 @@ import { Input } from "@/components/ui";
 export type Choice = { id: number; label: string; sub?: string; search?: string };
 
 /** Type-to-search dropdown. Filters `options` itself unless `onQuery` is given (the caller then searches). */
-export default function SearchSelect({ label, value, options, onSelect, onQuery, placeholder, autoFocus }: {
-  label: string; value: Choice | null; options: Choice[]; onSelect: (c: Choice | null) => void; onQuery?: (q: string) => void; placeholder?: string; autoFocus?: boolean;
+export default function SearchSelect({ label, value, options, onSelect, onQuery, placeholder, autoFocus, required = true }: {
+  label: string; value: Choice | null; options: Choice[]; onSelect: (c: Choice | null) => void; onQuery?: (q: string) => void; placeholder?: string; autoFocus?: boolean; required?: boolean;
 }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
@@ -24,7 +24,7 @@ export default function SearchSelect({ label, value, options, onSelect, onQuery,
 
   return (
     <div className="field relative">
-      <span className="field-label">{label}<span className="ml-0.5 text-red-500">*</span></span>
+      <span className="field-label">{label}{required && <span className="ml-0.5 text-red-500">*</span>}</span>
       <Input leftIcon={Search} aria-label={label} role="combobox" aria-expanded={open} autoFocus={autoFocus} placeholder={placeholder} value={open ? q : value?.label ?? ""}
         onFocus={() => { setOpen(true); setQ(""); setAt(0); onQuery?.(""); }} onBlur={() => setOpen(false)} onKeyDown={key}
         onChange={(e) => { setOpen(true); setQ(e.target.value); setAt(0); onQuery?.(e.target.value); }}
