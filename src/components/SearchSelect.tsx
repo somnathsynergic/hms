@@ -7,8 +7,8 @@ import { Input } from "@/components/ui";
 export type Choice = { id: number; label: string; sub?: string; search?: string };
 
 /** Type-to-search dropdown. Filters `options` itself unless `onQuery` is given (the caller then searches). */
-export default function SearchSelect({ label, value, options, onSelect, onQuery, placeholder }: {
-  label: string; value: Choice | null; options: Choice[]; onSelect: (c: Choice | null) => void; onQuery?: (q: string) => void; placeholder?: string;
+export default function SearchSelect({ label, value, options, onSelect, onQuery, placeholder, autoFocus }: {
+  label: string; value: Choice | null; options: Choice[]; onSelect: (c: Choice | null) => void; onQuery?: (q: string) => void; placeholder?: string; autoFocus?: boolean;
 }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
@@ -19,13 +19,13 @@ export default function SearchSelect({ label, value, options, onSelect, onQuery,
     if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setAt((i) => Math.min(i + 1, shown.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setAt((i) => Math.max(i - 1, 0)); }
     else if (e.key === "Enter") { e.preventDefault(); if (open && shown[at]) pick(shown[at]); }
-    else if (e.key === "Escape") setOpen(false);
+    else if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); }
   };
 
   return (
     <div className="field relative">
       <span className="field-label">{label}<span className="ml-0.5 text-red-500">*</span></span>
-      <Input leftIcon={Search} aria-label={label} role="combobox" aria-expanded={open} placeholder={placeholder} value={open ? q : value?.label ?? ""}
+      <Input leftIcon={Search} aria-label={label} role="combobox" aria-expanded={open} autoFocus={autoFocus} placeholder={placeholder} value={open ? q : value?.label ?? ""}
         onFocus={() => { setOpen(true); setQ(""); setAt(0); onQuery?.(""); }} onBlur={() => setOpen(false)} onKeyDown={key}
         onChange={(e) => { setOpen(true); setQ(e.target.value); setAt(0); onQuery?.(e.target.value); }}
         right={value ? <button type="button" aria-label={`Clear ${label}`} onClick={() => onSelect(null)} className="text-slate-400 hover:text-brand-600"><X className="size-4" /></button> : undefined} />

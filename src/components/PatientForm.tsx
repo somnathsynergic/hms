@@ -15,6 +15,11 @@ const TABS = [
   { key: "6", label: "Medical Background", icon: HeartPulse }, { key: "7", label: "Referral", icon: Share2 }, { key: "8", label: "Audit", icon: CalendarClock },
 ];
 const today = () => new Date().toISOString().slice(0, 10);
+/** Where to go with the patient: back to the OPD screen that asked for the registration, else the patient's page. */
+const after = (patientId: number) => {
+  const back = new URLSearchParams(window.location.search).get("back");
+  return back?.startsWith("/opd/") ? `${back}${back.includes("?") ? "&" : "?"}patient=${patientId}` : `/patients/${patientId}`;
+};
 const blank = () => ({
   hospital_uhid: "", registration_date: today(), abha_no: "", title: "Mr.", first_name: "", middle_name: "", last_name: "", gender: "Male",
   date_of_birth: "", age_years: "", age_months: "", age_days: "", marital_status: "", guardian_name: "", blood_group: "", occupation: "", photo: "",
@@ -93,7 +98,7 @@ export default function PatientForm({ id }: { id?: number }) {
       const p = id ? await api(`/patients/${id}`, { method: "PUT", body: payload() })
         : await api(`/patients${force ? "?force=true" : ""}`, { method: "POST", body: payload() });
       toast(id ? "Patient updated successfully" : `Patient registered: ${p.lsm_patient_id}`);
-      router.push(`/patients/${p.id}`);
+      router.push(id ? `/patients/${p.id}` : after(p.id));
       if (id) { setMeta(p); setEdit(false); setDups(null); }
     } catch (x) {
       const e = x as ApiError;
@@ -231,7 +236,7 @@ export default function PatientForm({ id }: { id?: number }) {
 
         {dups && <div className="mt-6"><Alert kind="warn"><p className="mb-2 font-semibold">A patient with the same mobile, name and date of birth already exists:</p>
           <ul className="mb-3 list-disc pl-5">{dups.map((d) => <li key={d.id}>{d.lsm_patient_id} · UHID {d.hospital_uhid} · {d.first_name} {d.last_name ?? ""} · {d.mobile}</li>)}</ul>
-          <div className="flex gap-2"><Button variant="secondary" onClick={() => router.push(`/patients/${dups[0].id}`)}>Use existing</Button>
+          <div className="flex gap-2"><Button variant="secondary" onClick={() => router.push(id ? `/patients/${dups[0].id}` : after(dups[0].id))}>Use existing</Button>
             <Button onClick={() => save(true)}>Create anyway</Button></div></Alert></div>}
         {err && <div className="mt-6"><Alert>{err}</Alert></div>}
         {edit && tab !== 8 && <div className="mt-8 flex items-center justify-between border-t border-slate-100 pt-5">
