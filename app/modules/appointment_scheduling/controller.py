@@ -17,9 +17,10 @@ SCHEDULE_SQL = """SELECT s.*, e.title || ' ' || e.full_name AS doctor_name FROM 
     JOIN md_employee e ON e.id=s.doctor_id WHERE s.tenant_id=:t"""
 
 
-def doctors(t: int, db: Session):
-    return rows(db, "SELECT e.id, e.title || ' ' || e.full_name AS name, e.status, e.specialty, d.name AS department_name "
-                + DOCTOR_SQL + " ORDER BY e.full_name", t=t, doctor=constants.DOCTOR)
+def doctors(t: int, db: Session, u: CurrentUser):
+    """`is_me` marks the logged-in doctor, so a screen can choose them to start with."""
+    return rows(db, """SELECT e.id, e.title || ' ' || e.full_name AS name, e.status, e.specialty, d.name AS department_name,
+        coalesce(e.login_user_id=:u, false) AS is_me """ + DOCTOR_SQL + " ORDER BY e.full_name", t=t, doctor=constants.DOCTOR, u=u.user_id)
 
 
 def schedules(doctor_id: int | None, t: int, db: Session):

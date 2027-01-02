@@ -1,4 +1,4 @@
-from datetime import time
+from datetime import date, time
 
 from pydantic import Field, model_validator
 
@@ -22,3 +22,17 @@ class ScheduleIn(Trimmed):
         if length < self.slot_minutes:
             raise ValueError("The session is shorter than one slot")
         return self
+
+
+class SlotIn(Trimmed):
+    doctor_id: int
+    date: date
+    start_time: time
+
+
+class BookIn(SlotIn):
+    patient_id: int
+
+
+class CancelIn(Trimmed):
+    reason: str = Field(min_length=1, max_length=300)

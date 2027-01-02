@@ -102,15 +102,18 @@ def opd_rights(auth: Session, user_id: str, t: int) -> dict[str, dict[str, bool]
     return {r.submenu: {"view": r.view, "add": r.add, "edit": r.edit} for r in found}
 
 
-def opd_right(screen: str, action: str):
-    """Dependency for an OPD endpoint, used in place of tenant_id: OPD is on here and the user may do this."""
-    assert screen in constants.OPD_SCREENS and action in ("view", "add", "edit")
+def opd_right(screen: str | tuple[str, ...], action: str):
+    """Dependency for an OPD endpoint, used in place of tenant_id: OPD is on here and the user may do this.
+    With several screens, the right on any one of them is enough."""
+    screens = (screen,) if isinstance(screen, str) else screen
+    assert set(screens) <= set(constants.OPD_SCREENS) and action in ("view", "add", "edit")
 
     def check(t: int = Depends(tenant_id), u: CurrentUser = Depends(current_user),
               auth: Session = Depends(get_auth_db), hms: Session = Depends(get_hms)) -> int:
         if not opd_enabled(hms, t):
             raise HTTPException(403, "OPD is not switched on for this hospital")
-        if not opd_rights(auth, u.user_id, t).get(screen, {}).get(action):
+        rights = opd_rights(auth, u.user_id, t)
+        if not any(rights.get(s, {}).get(action) for s in screens):
             raise HTTPException(403, "You do not have the right to do this")
         return t
 

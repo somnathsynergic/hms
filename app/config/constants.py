@@ -70,6 +70,8 @@ DOC_TYPES = {
 TIMEZONE = "Asia/Kolkata"           # "today" and slot times in OPD
 SLOT_MINUTES_MIN, SLOT_MINUTES_MAX = 5, 120   # frontend and schema.sql too
 
+APPOINTMENT_STATUSES = ("Booked", "Checked in", "Cancelled", "No-show")   # schema.sql and frontend too
+
 OPD_MENU = "OPD"
 OPD_SCREENS = ("DOCTOR_SCHEDULE", "APPOINTMENTS_DESK", "VITALS", "CONSULTATION", "PRESCRIPTION", "TEST_ORDERS",
                "OPD_ISSUE", "TEST_LIST")
