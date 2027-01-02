@@ -2,11 +2,12 @@
 
 "schema.sql too" marks a value the database also checks (CHECK) or seeds: change both together.
 Statuses written inside SQL text stay in that SQL.
+"frontend too" marks a value repeated in frontend/src/config/constants.ts.
 """
 
 # ---- choices offered on screens and accepted by the API
-PAYER_TYPES = ("Ayushman Bharat", "Medical insurance", "Direct cash")                    # schema.sql too
-WARD_TYPES = ("ITU", "General", "Executive")                                             # schema.sql too
+PAYER_TYPES = ("Ayushman Bharat", "Medical insurance", "Direct cash")                    # schema.sql too, frontend too
+WARD_TYPES = ("ITU", "General", "Executive")                                             # schema.sql too, frontend too
 CHARGE_TYPES = ("Day rate", "Test", "Procedure", "Equipment")                            # schema.sql too
 EQUIPMENT_RATE_UNITS = ("Per day", "Per hour")                                           # schema.sql too
 RATE_UNITS = (*EQUIPMENT_RATE_UNITS, "Per test", "Per procedure")                        # schema.sql too
@@ -20,12 +21,12 @@ EQUIPMENT_STATUSES = ("Available", "In use", "Under repair")                    
 RETURN_CONDITIONS = ("Resaleable", "Damaged", "Opened or unsealed")                      # schema.sql too
 DAMAGE_REASONS = ("Expired", "Broken or physically damaged", "Leakage or spillage", "Contaminated or sterility lost",
                   "Storage or cold-chain failure", "Recalled by manufacturer", "Lost or missing", "Others")
-ACTIVE_STATUSES = ("Active", "Inactive")                                                 # schema.sql too
+ACTIVE_STATUSES = ("Active", "Inactive")                                                 # schema.sql too, frontend too
 BED_COLOURS = ("green", "red", "amber", "blue", "slate")
 PAYMENT_MODES = ("NEFT", "RTGS", "IMPS", "UPI", "Cheque")
 TENANT_TYPES = ("HOSPITAL", "OPERATOR")
-GENDERS = ("Male", "Female", "Transgender")
-PATIENT_TITLES = ("Mr.", "Mrs.", "Ms.", "Master", "Baby")
+GENDERS = ("Male", "Female", "Transgender")   # frontend too
+PATIENT_TITLES = ("Mr.", "Mrs.", "Ms.", "Master", "Baby")   # frontend too
 STAFF_TITLES = ("Dr.", "Mr.", "Ms.", "Mrs.", "Sr.")
 YES_NO_UNKNOWN = ("Yes", "No", "Unknown")
 
@@ -37,7 +38,7 @@ BED_OCCUPIED = "Occupied"
 BED_CLEANING = "Cleaning"
 BED_BLOCKED = "Blocked"
 
-CONTROLLED_SCHEDULES = ("H1", "X", "Narcotic")   # medicines that need a prescriber
+CONTROLLED_SCHEDULES = ("H1", "X", "Narcotic")   # medicines that need a prescriber, frontend too
 
 # ---- limits
 MAX_DATA_URL_CHARS = 3_000_000      # an attached photo or document, as a base64 data URL
