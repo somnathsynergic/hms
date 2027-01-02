@@ -20,6 +20,7 @@ from .modules.appointment_scheduling import main as appointment_scheduling
 from .modules.opd_management import main as opd_management
 from .modules.vital_signs import main as vital_signs
 from .modules.test_orders import main as test_orders
+from .modules.prescription import main as prescription
 
 app = FastAPI(title="HMS API")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","), allow_credentials=True,
@@ -31,7 +32,7 @@ for r in (users_access.router, hospital_setup.router, tariff.scheme_router, staf
           ward_bed.board_router, admission.summary_router, inventory.point_router, pharmacy.register_router,
           admission.statement_router, equipment.router, appointment_scheduling.router,
           opd_management.router, vital_signs.router,
-          test_orders.router):
+          test_orders.router, prescription.router):
     app.include_router(r, prefix="/api")
 
 

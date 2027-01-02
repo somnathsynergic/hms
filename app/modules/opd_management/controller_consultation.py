@@ -7,6 +7,7 @@ from ...shared.db_helpers import _nf, commit, one, rows
 from ...shared.opd_audit import log_change
 from ...shared.security import CurrentUser
 from ..appointment_scheduling.controller_appointments import CHANGED
+from ..prescription import controller_checks
 from .models import ConsultationIn, NoteIn
 
 
@@ -109,6 +110,8 @@ def sign(id: int, b: ConsultationIn, t: int, db: Session, u: CurrentUser):
     if not b.complaint or not b.diagnosis:
         raise HTTPException(400, "Enter the complaint and the diagnosis before signing")
     _write(db, b, v, u)
+    if allergic := controller_checks.unexplained_allergy(db, id):
+        raise HTTPException(400, f"{allergic} matches a recorded allergy. Edit that medicine and give a reason before signing.")
     one(db, "UPDATE td_opd_consultation SET signed_by=:d,signed_at=now() WHERE visit_id=:v RETURNING visit_id", v=id, d=v["doctor_id"])
     _move(db, v, "Completed", u)
     commit(db)

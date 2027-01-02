@@ -11,6 +11,7 @@ from ...shared.opd_audit import log_change
 from ...shared.security import CurrentUser, opd_rights
 from ..appointment_scheduling.controller import find_doctor
 from ..appointment_scheduling.controller_appointments import CHANGED
+from ..prescription import controller_checks
 from ..test_orders import controller as test_orders
 from ..vital_signs import controller as vital_signs
 from . import controller_consultation
@@ -57,7 +58,17 @@ def visit(id: int, t: int, db: Session, auth: Session, u: CurrentUser):
         v.update(controller_consultation.notes(db, id, t))
         if rights.get("TEST_ORDERS", {}).get("view"):
             v["tests"] = test_orders.of_visit(db, id)
+        if rights.get("PRESCRIPTION", {}).get("view"):
+            v["medicines"] = controller_checks.of_visit(db, id)
+        v["slip"] = _slip(db, v["doctor_id"], t)
     return v
+
+
+def _slip(db, doctor_id: int, t: int) -> dict:
+    """The hospital and doctor lines of the printed prescription."""
+    return {"hospital": one(db, "SELECT name, address, phone, email FROM md_tenant WHERE id=:t", t=t),
+            "doctor": one(db, """SELECT title || ' ' || full_name AS name, specialty, registration_no
+                FROM md_employee WHERE id=:d AND tenant_id=:t""", d=doctor_id, t=t)}
 
 
 def _arrival(b: CheckInIn) -> tuple[date, datetime | None]:

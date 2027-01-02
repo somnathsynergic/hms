@@ -78,6 +78,10 @@ VITAL_LIMITS = {"pulse": (0, 350), "bp_systolic": (0, 350), "bp_diastolic": (0, 
 
 TEST_TYPES = ("Laboratory", "Radiology")   # schema.sql and frontend too
 
+PRESCRIPTION_ROUTES = ("Oral", "IV", "IM", "SC", "Topical", "Inhalation", "Eye drops", "Ear drops", "Nasal", "Rectal",
+                       "Sublingual")   # frontend too
+DURATION_DAYS_MAX = 730             # frontend too
+
 CONSULTATION_TEXT_MAX = 4000        # complaint, advice, added note. frontend too
 DIAGNOSIS_MAX = 1000                # the limit of the admission form, which takes the diagnosis over. frontend too
 
