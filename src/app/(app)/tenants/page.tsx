@@ -12,7 +12,8 @@ export default function Page() {
       { key: "tenant_type", label: "Type", type: "select", options: "types", required: true },
       { key: "address", label: "Address", type: "textarea" }, { key: "phone", label: "Phone" }, { key: "email", label: "Email" },
       { key: "issues_ip_number", label: "IP numbers are issued by this system (we run the whole hospital)", type: "checkbox" },
+      { key: "opd_enabled", label: "OPD is switched on for this hospital", type: "checkbox" },
       { key: "is_active", label: "Active", type: "checkbox" }]}
-    defaults={{ tenant_type: "HOSPITAL", is_active: true }}
+    defaults={{ tenant_type: "HOSPITAL", is_active: true, opd_enabled: false }}
     optionSources={{ types: async () => [{ value: "HOSPITAL", label: "Hospital" }, { value: "OPERATOR", label: "Operator company" }] }} />;
 }

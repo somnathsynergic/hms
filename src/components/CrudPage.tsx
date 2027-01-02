@@ -8,7 +8,7 @@ import { Alert, Button, Checkbox, Drawer, EmptyRow, IconButton, InputField, Page
 import { useList } from "@/lib/useList";
 
 export type Opt = { value: string | number; label: string; parent?: string | number };
-export type FieldDef = { key: string; label: string; type?: "text" | "number" | "date" | "select" | "checkbox" | "textarea"; options?: string; required?: boolean; hint?: string; readOnly?: boolean; readOnlyOnEdit?: boolean; hideOnAdd?: boolean; dependsOn?: string; format?: "datetime"; showIf?: (data: any) => boolean };
+export type FieldDef = { key: string; label: string; type?: "text" | "number" | "date" | "select" | "checkbox" | "textarea"; options?: string; textValue?: boolean; required?: boolean; hint?: string; readOnly?: boolean; readOnlyOnEdit?: boolean; hideOnAdd?: boolean; dependsOn?: string; format?: "datetime"; showIf?: (data: any) => boolean };
 export type Col = { key: string; label: string; render?: (r: any) => React.ReactNode };
 type Props = {
   title: string; subtitle?: string; eyebrow?: string; endpoint: string; cols: Col[]; fields: FieldDef[]; defaults: Record<string, any>;
@@ -41,7 +41,8 @@ export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoin
     for (const f of fields) {
       if (f.readOnly) continue;
       let v = modal.data[f.key];
-      if (f.type === "number" || f.type === "select") v = v === "" || v == null ? null : Number.isNaN(Number(v)) ? v : Number(v);
+      if (f.textValue) v = v || null;
+      else if (f.type === "number" || f.type === "select") v = v === "" || v == null ? null : Number.isNaN(Number(v)) ? v : Number(v);
       if (f.type === "date") v = v || null;
       body[f.key] = v;
     }
@@ -73,7 +74,7 @@ export default function CrudPage({ title, subtitle, eyebrow = "Masters", endpoin
         <table className="tbl">
           <thead><tr>
             {cols.map((c) => (
-              <th key={c.key}><button type="button" className="inline-flex cursor-pointer items-center gap-1.5 uppercase" onClick={() => setSort((x) => (x?.k === c.key ? { k: c.key, d: x.d === 1 ? -1 : 1 } : { k: c.key, d: 1 }))}>{c.label}<ChevronsUpDown className="size-3 opacity-50" /></button></th>))}
+              <th key={c.key}><button type="button" className="touch inline-flex cursor-pointer items-center gap-1.5 uppercase" onClick={() => setSort((x) => (x?.k === c.key ? { k: c.key, d: x.d === 1 ? -1 : 1 } : { k: c.key, d: 1 }))}>{c.label}<ChevronsUpDown className="size-3 opacity-50" /></button></th>))}
             <th className="w-28 text-right">Action</th></tr></thead>
           <tbody>
             {shown.map((r) => (
