@@ -2,7 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BadgeCheck, BedDouble, BriefcaseMedical, IdCard, Building2, ChevronDown, ChevronLeft, ChevronRight, Database, HeartPulse, Hospital, Layers, LayoutDashboard, LogOut, Network, PanelLeftClose, PanelLeftOpen, ShieldPlus, Stethoscope, Tags, UserCog, UserRound, Wallet, Users, Truck, Factory, Package, FolderTree, Folder, Boxes, Ruler, Warehouse, PackagePlus, PackageMinus, PackageX, Undo2, ClipboardList, IndianRupee, Gift, ReceiptIndianRupee, Hash, BellRing, ArrowLeftRight, ClipboardCheck, ScrollText, Store, BookOpen, MonitorSpeaker, CalendarCheck, CalendarClock, ConciergeBell, Activity, Menu, FlaskConical, UsersRound } from "lucide-react";
+import { BadgeCheck, BedDouble, BriefcaseMedical, IdCard, Building2, ChevronDown, ChevronLeft, ChevronRight, Database, HeartPulse, Hospital, Layers, LayoutDashboard, LogOut, Network, PanelLeftClose, PanelLeftOpen, ShieldPlus, Stethoscope, Tags, UserCog, UserRound, Wallet, Users, Truck, Factory, Package, FolderTree, Folder, Boxes, Ruler, Warehouse, PackagePlus, PackageMinus, PackageX, Undo2, ClipboardList, IndianRupee, Gift, ReceiptIndianRupee, Hash, BellRing, ArrowLeftRight, ClipboardCheck, ScrollText, Store, BookOpen, MonitorSpeaker, CalendarCheck, CalendarClock, ConciergeBell, Activity, Menu, FlaskConical, UsersRound, Eye } from "lucide-react";
 import AuthProvider, { useAuth } from "@/components/AuthProvider";
 import NavProgress from "@/components/NavProgress";
 import { MenuItem, Popover, Select } from "@/components/ui";
@@ -41,7 +41,7 @@ const isOn = (path: string, href: string, all: Item[]) =>
   path === href || (path.startsWith(href + "/") && !all.some((o) => o.href !== href && o.href.startsWith(href + "/") && path.startsWith(o.href)));
 
 function Shell({ children }: { children: React.ReactNode }) {
-  const { user, tenant, tenants, opd, selectTenant, logout } = useAuth();
+  const { user, tenant, tenants, opd, viewRoles, viewRole, selectViewRole, selectTenant, logout } = useAuth();
   const path = usePathname();
   const router = useRouter();
   const [saved, setCollapsed] = useState(false);
@@ -136,6 +136,16 @@ function Shell({ children }: { children: React.ReactNode }) {
             </Select>
             <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
           </div>
+          {viewRoles.length > 0 && (
+            <div className="relative min-w-0">
+              <Eye className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-brand-600" />
+              <Select variant="pill" className={`touch max-w-full truncate ${viewRole ? "!bg-amber-50 !ring-amber-300" : ""}`} aria-label="View as role"
+                value={viewRole} onChange={(e) => selectViewRole(e.target.value)}>
+                <option value="">My own roles</option>
+                {viewRoles.map((r) => <option key={r.code} value={r.code}>As {r.name}</option>)}
+              </Select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
+            </div>)}
           <Popover trigger={() => (
             <button className="touch flex items-center gap-2.5 rounded-full bg-white py-1.5 pl-1.5 pr-4 shadow-sm ring-1 ring-brand-100 transition hover:shadow-md">
               <span className="grid size-8 place-items-center rounded-full bg-brand-600 text-sm font-semibold text-white">{user[0]?.toUpperCase()}</span>
@@ -147,7 +157,7 @@ function Shell({ children }: { children: React.ReactNode }) {
               <MenuItem icon={LogOut} danger onClick={() => { close(); logout(); }}>Logout</MenuItem></>)}
           </Popover>
         </header>
-        <main key={tenant?.id} className="px-2 pb-4 sm:px-5 sm:pb-8 print:p-0">
+        <main key={`${tenant?.id}:${viewRole}`} className="px-2 pb-4 sm:px-5 sm:pb-8 print:p-0">
           <div className="min-h-[calc(100vh-100px)] animate-fade-in rounded-[28px] bg-white p-4 shadow-sm sm:p-7 ring-1 ring-brand-100/60 print:p-0 print:shadow-none print:ring-0">
             {tenant ? children : <div className="py-20 text-center text-slate-500">No active tenant. Create one in Tenant Master.</div>}
           </div>

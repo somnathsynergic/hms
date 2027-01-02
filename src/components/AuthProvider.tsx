@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { api, setCsrf, setTenantHeader } from "@/lib/api";
+import { api, setCsrf, setTenantHeader, setViewRoleHeader } from "@/lib/api";
 import { PageLoader } from "@/components/PageLoader";
 import type { OpdRights } from "@/config/constants";
 
@@ -9,6 +9,8 @@ export type Tenant = { id: number; code: string; name: string; is_active: boolea
 type Ctx = {
   user: string; tenant: Tenant | null; tenants: Tenant[];
   opd: OpdRights; // what the user may do on the OPD screens of this hospital
+  viewRoles: { code: string; name: string }[]; // roles a super admin can view as; empty for others
+  viewRole: string; selectViewRole: (code: string) => void;
   selectTenant: (id: number) => void; reloadTenants: () => Promise<void>; logout: () => Promise<void>;
 };
 const AuthCtx = createContext<Ctx>(null as unknown as Ctx);
@@ -21,14 +23,21 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [tenant, setTenant] = useState<Tenant | null>(null);
 
-  const [rights, setRights] = useState<{ of: Tenant; opd: OpdRights } | null>(null);
-  const opd = rights && rights.of === tenant ? rights.opd : {}; // never another hospital's rights
+  const [viewRole, setViewRole] = useState("");
+  const [rights, setRights] = useState<{ of: Tenant; as: string; opd: OpdRights; roles: Ctx["viewRoles"] } | null>(null);
+  const here = rights && rights.of === tenant ? rights : null;
+  const opd = here && here.as === viewRole ? here.opd : {}; // never another hospital's or role's rights
   useEffect(() => {
     if (!tenant?.opd_enabled) return;
     let current = true;
-    api("/auth/rights").then((r) => { if (current) setRights({ of: tenant, opd: r.opd }); }).catch(() => {});
+    api("/auth/rights").then((r) => { if (current) setRights({ of: tenant, as: viewRole, opd: r.opd, roles: r.view_roles }); }).catch(() => {});
     return () => { current = false; };
-  }, [tenant]);
+  }, [tenant, viewRole]);
+
+  const selectViewRole = useCallback((code: string) => {
+    setViewRole(code); setViewRoleHeader(code);
+    localStorage.setItem("hms_view_role", code);
+  }, []);
 
   const apply = useCallback((list: Tenant[]) => {
     const active = list.filter((t) => t.is_active);
@@ -47,12 +56,13 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         const me = await api("/auth/me");
         setCsrf(me.csrf_token);
         setUser(me.user_id);
+        selectViewRole(localStorage.getItem("hms_view_role") ?? "");
         apply(await api<Tenant[]>("/tenants"));
       } catch {
         router.replace(`/login?next=${encodeURIComponent(path)}`);
       }
     })();
-  }, [router, path, apply]);
+  }, [router, path, apply, selectViewRole]);
 
   if (!user) return <PageLoader full label="Loading your workspace…" />;
 
@@ -63,7 +73,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   };
   const logout = async () => {
     try { await api("/auth/logout", { method: "POST" }); } catch { /* already expired */ }
-    setCsrf(""); router.replace("/login");
+    setCsrf(""); selectViewRole(""); router.replace("/login");
   };
-  return <AuthCtx.Provider value={{ user, tenant, tenants, opd, selectTenant, reloadTenants, logout }}>{children}</AuthCtx.Provider>;
+  return <AuthCtx.Provider value={{ user, tenant, tenants, opd, viewRoles: here?.roles ?? [], viewRole, selectViewRole, selectTenant, reloadTenants, logout }}>{children}</AuthCtx.Provider>;
 }

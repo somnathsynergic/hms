@@ -11,11 +11,14 @@ let csrf = "";
 let tenant = "";
 export const setCsrf = (v: string) => { csrf = v; };
 export const setTenantHeader = (v: string) => { tenant = v; };
+let viewRole = ""; // a super admin looking through one role; the server ignores it from anyone else
+export const setViewRoleHeader = (v: string) => { viewRole = v; };
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (csrf) headers["X-CSRF-Token"] = csrf;
   if (tenant) headers["X-Tenant-Id"] = tenant;
+  if (viewRole) headers["X-View-Role"] = viewRole;
   const res = await fetch(`/api${path}`, {
     method: opts.method ?? "GET",
     headers,
@@ -32,6 +35,7 @@ export async function apiRaw(path: string, init: RequestInit = {}): Promise<Resp
   const headers: Record<string, string> = {};
   if (csrf) headers["X-CSRF-Token"] = csrf;
   if (tenant) headers["X-Tenant-Id"] = tenant;
+  if (viewRole) headers["X-View-Role"] = viewRole;
   const res = await fetch(`/api${path}`, { ...init, headers, credentials: "same-origin" });
   if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => null))?.detail ?? res.statusText);
   return res;
