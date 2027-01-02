@@ -2,14 +2,14 @@
 from datetime import date, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ...config import constants
 from ...shared.dates import now_india
 from ...shared.db_helpers import _nf, commit, one, rows
+from ...shared.opd_audit import log_change
 from ...shared.security import CurrentUser
-from .controller import _doctor, day_slots
+from .controller import day_slots, find_doctor
 from .models import BookIn, CancelIn, SlotIn
 
 
@@ -35,7 +35,7 @@ def appointments(on: date, doctor_id: int | None, status: str | None, t: int, db
 def _free_slot(db, b: SlotIn, patient_id: int, t: int, id: int = 0):
     """The end time of the wanted slot, if this patient can have it. Holds the doctor's row until commit,
     so two people cannot both be given it (the unique index alone misses overlaps after a slot length change)."""
-    d = _doctor(db, b.doctor_id, t, lock=True)
+    d = find_doctor(db, b.doctor_id, t, lock=True)
     if not d or d["status"] != "Active":
         raise HTTPException(400, "Select an active doctor of this hospital")
     start = b.start_time.replace(second=0, microsecond=0, tzinfo=None)
@@ -52,11 +52,6 @@ def _free_slot(db, b: SlotIn, patient_id: int, t: int, id: int = 0):
             AND status='Booked' AND patient_id=:patient AND id<>:i""", patient=patient_id, **p):
         raise HTTPException(409, "This patient already has a booking with this doctor on that day")
     return start, end
-
-
-def _audit(db, id: int, field: str, old, new, u: CurrentUser, reason: str | None = None):
-    db.execute(text("""INSERT INTO td_opd_audit(appointment_id,field,old_value,new_value,reason,changed_by)
-        VALUES (:a,:f,:o,:n,:r,:u)"""), dict(a=id, f=field, o=str(old), n=str(new), r=reason, u=u.user_id))
 
 
 def book(b: BookIn, t: int, db: Session, u: CurrentUser):
@@ -83,7 +78,7 @@ def reschedule(id: int, b: SlotIn, t: int, db: Session, u: CurrentUser):
         i=id, t=t, u=u.user_id, **new)
     for field, value in new.items():
         if value != old[field]:
-            _audit(db, id, field, old[field], value, u)
+            log_change(db, u, field, old[field], value, appointment_id=id)
     commit(db)
     return _get(db, id, t)
 
@@ -95,7 +90,7 @@ def _close(db, id: int, t: int, status: str, reason: str | None, u: CurrentUser)
     if not r:
         _get(db, id, t)
         raise HTTPException(409, CHANGED)
-    _audit(db, id, "status", "Booked", status, u, reason)
+    log_change(db, u, "status", "Booked", status, reason, appointment_id=id)
     commit(db)
     return _get(db, id, t)
 
@@ -109,3 +104,15 @@ def no_show(id: int, t: int, db: Session, u: CurrentUser):
     if datetime.combine(a["appointment_date"], a["start_time"]) > now_india():
         raise HTTPException(400, "A booking can be marked No-show only after its start time")
     return _close(db, id, t, "No-show", None, u)
+
+
+def history(id: int, t: int, db: Session):
+    """Who booked it, and every change since. The end time is left out: it only follows the start time."""
+    a = one(db, "SELECT created_by, created_at FROM td_appointment WHERE id=:i AND tenant_id=:t", i=id, t=t) or _nf()
+    a["changes"] = rows(db, """SELECT l.id, l.field, coalesce(o.title || ' ' || o.full_name, l.old_value) AS old_value,
+            coalesce(n.title || ' ' || n.full_name, l.new_value) AS new_value, l.reason, l.changed_by, l.changed_at
+        FROM td_opd_audit l
+        LEFT JOIN md_employee o ON l.field='doctor_id' AND o.id::text=l.old_value AND o.tenant_id=:t
+        LEFT JOIN md_employee n ON l.field='doctor_id' AND n.id::text=l.new_value AND n.tenant_id=:t
+        WHERE l.appointment_id=:i AND l.field<>'end_time' ORDER BY l.id""", i=id, t=t)
+    return a

@@ -28,14 +28,14 @@ def schedules(doctor_id: int | None, t: int, db: Session):
                 + " ORDER BY e.full_name, s.doctor_id, s.weekday, s.start_time", t=t, d=doctor_id)
 
 
-def _doctor(db, doctor_id: int, t: int, lock: bool = False):
+def find_doctor(db, doctor_id: int, t: int, lock: bool = False):
     """A doctor of this hospital. `lock` holds the row until commit, so two saves cannot pass the same check."""
     return one(db, "SELECT e.id, e.status " + DOCTOR_SQL + " AND e.id=:i" + (" FOR UPDATE OF e" if lock else ""),
                t=t, i=doctor_id, doctor=constants.DOCTOR)
 
 
 def _check(db, b: ScheduleIn, t: int, id: int | None, old_doctor: int | None):
-    d = _doctor(db, b.doctor_id, t, lock=True)
+    d = find_doctor(db, b.doctor_id, t, lock=True)
     if not d:
         raise HTTPException(400, "Select a doctor of this hospital")
     # a session of a doctor who has left can still be switched off
@@ -66,7 +66,7 @@ def day_slots(db, doctor_id: int, weekday: int, t: int) -> list[tuple[time, time
 
 
 def slots(doctor_id: int, date: date, t: int, db: Session):
-    d = _doctor(db, doctor_id, t)
+    d = find_doctor(db, doctor_id, t)
     if not d or d["status"] != "Active":
         raise HTTPException(400, "Select an active doctor of this hospital")
     booked = rows(db, """SELECT start_time, end_time FROM td_appointment
@@ -114,7 +114,7 @@ def add_schedule(b: ScheduleIn, t: int, db: Session, u: CurrentUser):
 
 def edit_schedule(id: int, b: ScheduleIn, t: int, db: Session, u: CurrentUser):
     old = one(db, "SELECT * FROM md_doctor_schedule WHERE id=:i AND tenant_id=:t", i=id, t=t) or _nf()
-    _doctor(db, old["doctor_id"], t, lock=True)
+    find_doctor(db, old["doctor_id"], t, lock=True)
     _check(db, b, t, id, old["doctor_id"])
     one(db, """UPDATE md_doctor_schedule SET doctor_id=:doctor_id,weekday=:weekday,start_time=:start_time,end_time=:end_time,
         slot_minutes=:slot_minutes,is_active=:is_active,updated_by=:u,updated_at=now() WHERE id=:id AND tenant_id=:t RETURNING id""",

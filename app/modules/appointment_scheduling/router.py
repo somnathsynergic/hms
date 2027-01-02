@@ -42,6 +42,11 @@ def appointments(date: date, doctor_id: int | None = None, status: str | None = 
     return controller_appointments.appointments(date, doctor_id, status, t, db)
 
 
+@router.get("/appointments/{id}/history")
+def history(id: int, t: int = Depends(opd_right("APPOINTMENTS_DESK", "view")), db: Session = Depends(get_hms)):
+    return controller_appointments.history(id, t, db)
+
+
 @router.post("/appointments", status_code=201)
 def book(b: BookIn, t: int = Depends(opd_right("APPOINTMENTS_DESK", "add")), db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
     return controller_appointments.book(b, t, db, u)
