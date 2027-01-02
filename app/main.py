@@ -3,13 +3,29 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from fastapi.middleware.cors import CORSMiddleware
 
-from .config import settings
-from .routers import auth, hrms, inventory, masters, patients, products, stock, bulk, issues, damage_returns, rates, numbering, admissions, bedboard, summaries, stockflow, registers, equipment
+from .config.settings import settings
+from .modules.users_access import main as users_access
+from .modules.hospital_setup import main as hospital_setup
+from .modules.tariff import main as tariff
+from .modules.staff import main as staff
+from .modules.ward_bed import main as ward_bed
+from .modules.patient_registration import main as patient_registration
+from .modules.vendor import main as vendor
+from .modules.inventory import main as inventory
+from .modules.bulk_upload import main as bulk_upload
+from .modules.pharmacy import main as pharmacy
+from .modules.admission import main as admission
+from .modules.equipment import main as equipment
 
 app = FastAPI(title="HMS API")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","), allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
-for r in (auth.router, masters.router, hrms.router, patients.router, inventory.router, products.router, stock.router, bulk.router, issues.router, damage_returns.router, rates.router, numbering.router, admissions.router, bedboard.router, summaries.router, stockflow.router, registers.router, equipment.router):
+for r in (users_access.router, hospital_setup.router, tariff.scheme_router, staff.staff_category_router,
+          ward_bed.router, staff.router, patient_registration.router, vendor.router,
+          inventory.product_router, inventory.stock_router, bulk_upload.router, pharmacy.issue_router,
+          pharmacy.return_router, tariff.rate_router, hospital_setup.number_series_router, admission.router,
+          ward_bed.board_router, admission.summary_router, inventory.point_router, pharmacy.register_router,
+          admission.statement_router, equipment.router):
     app.include_router(r, prefix="/api")
 
 
