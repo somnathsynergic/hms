@@ -46,6 +46,19 @@ export const DISTRICTS: Record<string, string[]> = {
 export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]; // 1 to 7 in the API
 export const SLOT_MINUTES = { default: 15, min: 5, max: 120 }; // backend: SLOT_MINUTES_MIN, SLOT_MINUTES_MAX
 
+/** The seven vitals in the order they are taken. Limits only stop typing errors. backend: VITAL_LIMITS */
+export const VITALS = [
+  { key: "pulse", label: "Pulse", unit: "per min", min: 0, max: 350 },
+  { key: "bp_systolic", label: "BP upper", unit: "mmHg", min: 0, max: 350 },
+  { key: "bp_diastolic", label: "BP lower", unit: "mmHg", min: 0, max: 250 },
+  { key: "temperature_f", label: "Temperature", unit: "°F", min: 70, max: 115, decimal: true },
+  { key: "respiration", label: "Respiration", unit: "per min", min: 0, max: 120 },
+  { key: "spo2", label: "SpO2", unit: "%", min: 0, max: 100 },
+  { key: "pain_score", label: "Pain score", unit: "0 to 10", min: 0, max: 10 },
+  { key: "blood_sugar", label: "Blood sugar", unit: "mg/dL", min: 0, max: 1500 },
+] as const;
+export type VitalKey = (typeof VITALS)[number]["key"];
+
 // ---- OPD menu rights (backend: OPD_SCREENS)
 export type OpdScreen = "DOCTOR_SCHEDULE" | "APPOINTMENTS_DESK" | "VITALS" | "CONSULTATION" | "PRESCRIPTION" | "TEST_ORDERS" | "OPD_ISSUE" | "TEST_LIST";
 export type OpdRights = Partial<Record<OpdScreen, { view: boolean; add: boolean; edit: boolean }>>;
