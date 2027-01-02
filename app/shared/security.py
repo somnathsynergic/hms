@@ -53,6 +53,8 @@ class CurrentUser:
     session_hash: str
     csrf: str
     roles: list[str]
+    is_super: bool = False
+    view_role: str = ""  # the role a super admin is looking through, empty for their own roles
 
 
 def current_user(request: Request, db: Session = Depends(get_auth_db)) -> CurrentUser:
@@ -61,7 +63,7 @@ def current_user(request: Request, db: Session = Depends(get_auth_db)) -> Curren
         raise HTTPException(401, "Not authenticated")
     h = sha(token)
     row = db.execute(
-        text("""SELECT s.user_id, s.csrf_token, s.idle_expires_at, s.absolute_expires_at, u.user_status
+        text("""SELECT s.user_id, s.csrf_token, s.idle_expires_at, s.absolute_expires_at, u.user_status, u.usertype
                 FROM td_user_session s JOIN td_user u ON u.user_id = s.user_id
                 WHERE s.session_hash=:h AND s.revoked_at IS NULL"""), dict(h=h)).first()
     if not row or row.user_status != "A" or row.idle_expires_at < now() or row.absolute_expires_at < now():
@@ -75,7 +77,9 @@ def current_user(request: Request, db: Session = Depends(get_auth_db)) -> Curren
     roles = [r[0] for r in db.execute(text(
         """SELECT r.code FROM td_user_roles ur JOIN td_user u ON u.id=ur.user_id
            JOIN md_roles r ON r.id=ur.role_id WHERE u.user_id=:u"""), dict(u=row.user_id))]
-    return CurrentUser(row.user_id, h, row.csrf_token, roles)
+    is_super = row.usertype == "S"
+    view_role = request.headers.get("x-view-role", "") if is_super else ""  # ignored for everyone else
+    return CurrentUser(row.user_id, h, row.csrf_token, roles, is_super, view_role)
 
 
 def tenant_id(x_tenant_id: int | None = Header(default=None), hms: Session = Depends(get_hms),
@@ -93,13 +97,24 @@ def opd_enabled(hms: Session, t: int) -> bool:
     return bool(hms.execute(text("SELECT opd_enabled FROM md_tenant WHERE id=:i"), dict(i=t)).scalar())
 
 
-def opd_rights(auth: Session, user_id: str, t: int) -> dict[str, dict[str, bool]]:
-    """What the user's roles at this hospital allow on each OPD screen."""
-    found = auth.execute(text("""SELECT p.submenu, bool_or(p.can_view) AS "view", bool_or(p.can_add) AS "add", bool_or(p.can_edit) AS "edit"
-        FROM td_user_roles ur JOIN td_user u ON u.id=ur.user_id JOIN md_roles r ON r.id=ur.role_id AND r.is_active
-        JOIN md_role_permissions p ON p.role_id=r.id
-        WHERE u.user_id=:u AND ur.tenant_id=:t AND p.menu=:m GROUP BY p.submenu"""), dict(u=user_id, t=str(t), m=constants.OPD_MENU))
+def opd_rights(auth: Session, u: CurrentUser, t: int) -> dict[str, dict[str, bool]]:
+    """What the user may do on each OPD screen at this hospital: by their roles here,
+    or by the one role a super admin is viewing as."""
+    source, where = (("md_roles r", "r.code=:role AND r.is_active") if u.view_role else
+                     ("td_user_roles ur JOIN td_user u ON u.id=ur.user_id JOIN md_roles r ON r.id=ur.role_id AND r.is_active",
+                      "u.user_id=:u AND ur.tenant_id=:t"))
+    found = auth.execute(text(f"""SELECT p.submenu, bool_or(p.can_view) AS "view", bool_or(p.can_add) AS "add", bool_or(p.can_edit) AS "edit"
+        FROM {source} JOIN md_role_permissions p ON p.role_id=r.id
+        WHERE {where} AND p.menu=:m GROUP BY p.submenu"""),
+        dict(u=u.user_id, t=str(t), m=constants.OPD_MENU, role=u.view_role))
     return {r.submenu: {"view": r.view, "add": r.add, "edit": r.edit} for r in found}
+
+
+def opd_view_roles(auth: Session) -> list[dict]:
+    """The roles a super admin can view as: every active role with an OPD right."""
+    return [dict(r._mapping) for r in auth.execute(text("""SELECT r.code, r.name FROM md_roles r WHERE r.is_active
+        AND EXISTS (SELECT 1 FROM md_role_permissions p WHERE p.role_id=r.id AND p.menu=:m) ORDER BY r.name"""),
+        dict(m=constants.OPD_MENU))]
 
 
 def opd_right(screen: str | tuple[str, ...], action: str):
@@ -112,7 +127,7 @@ def opd_right(screen: str | tuple[str, ...], action: str):
               auth: Session = Depends(get_auth_db), hms: Session = Depends(get_hms)) -> int:
         if not opd_enabled(hms, t):
             raise HTTPException(403, "OPD is not switched on for this hospital")
-        rights = opd_rights(auth, u.user_id, t)
+        rights = opd_rights(auth, u, t)
         if not any(rights.get(s, {}).get(action) for s in screens):
             raise HTTPException(403, "You do not have the right to do this")
         return t

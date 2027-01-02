@@ -44,7 +44,8 @@ def me(user: sec.CurrentUser):
 def rights(t: int, user: sec.CurrentUser, db: Session, hms: Session):
     """For the menu of the chosen hospital. The endpoints check again themselves."""
     on = sec.opd_enabled(hms, t)
-    return {"opd_enabled": on, "opd": sec.opd_rights(db, user.user_id, t) if on else {}}
+    return {"opd_enabled": on, "opd": sec.opd_rights(db, user, t) if on else {},
+            "view_roles": sec.opd_view_roles(db) if on and user.is_super else []}
 
 
 def profile(user: sec.CurrentUser, db: Session):

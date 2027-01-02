@@ -49,7 +49,7 @@ def visit(id: int, t: int, db: Session, auth: Session, u: CurrentUser):
     v = _get(db, id, t)
     v.update(one(db, "SELECT known_allergies, allergy_details FROM td_patient WHERE id=:p AND tenant_id=:t", p=v["patient_id"], t=t))
     v["vitals"] = vital_signs.of_visit(db, id)
-    rights = opd_rights(auth, u.user_id, t)
+    rights = opd_rights(auth, u, t)
     right = rights.get("CONSULTATION", {})
     mine = v["doctor_id"] == controller_consultation.my_doctor(db, u, t)
     v["mine"] = mine and bool(right.get("add"))
