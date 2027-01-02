@@ -43,7 +43,7 @@ def notes(db, visit_id: int, t: int) -> dict:
     }
 
 
-def _mine(db, visit_id: int, t: int, u: CurrentUser) -> dict:
+def own_visit(db, visit_id: int, t: int, u: CurrentUser) -> dict:
     """The visit, held until commit, if the logged-in user is its doctor."""
     v = one(db, "SELECT id, doctor_id, status, visit_date FROM td_opd_visit WHERE id=:i AND tenant_id=:t FOR UPDATE",
             i=visit_id, t=t) or _nf()
@@ -58,7 +58,7 @@ def _move(db, v: dict, to: str, u: CurrentUser):
 
 
 def start(id: int, t: int, db: Session, u: CurrentUser):
-    v = _mine(db, id, t, u)
+    v = own_visit(db, id, t, u)
     if v["status"] == "Waiting":
         _move(db, v, "In consultation", u)
         commit(db)
@@ -68,7 +68,7 @@ def start(id: int, t: int, db: Session, u: CurrentUser):
 
 
 def undo_start(id: int, t: int, db: Session, u: CurrentUser):
-    v = _mine(db, id, t, u)
+    v = own_visit(db, id, t, u)
     if v["status"] != "In consultation":
         raise HTTPException(409, CHANGED)
     if not one(db, NOTHING_RECORDED, v=id)["empty"]:
@@ -97,7 +97,7 @@ def _write(db, b: ConsultationIn, v: dict, u: CurrentUser):
 
 
 def save(id: int, b: ConsultationIn, t: int, db: Session, u: CurrentUser):
-    v = _mine(db, id, t, u)
+    v = own_visit(db, id, t, u)
     _write(db, b, v, u)
     commit(db)
     return one(db, "SELECT updated_at FROM td_opd_consultation WHERE visit_id=:v", v=id)
@@ -105,7 +105,7 @@ def save(id: int, b: ConsultationIn, t: int, db: Session, u: CurrentUser):
 
 def sign(id: int, b: ConsultationIn, t: int, db: Session, u: CurrentUser):
     """Saves what is on the screen, locks it and completes the visit, all or nothing."""
-    v = _mine(db, id, t, u)
+    v = own_visit(db, id, t, u)
     if not b.complaint or not b.diagnosis:
         raise HTTPException(400, "Enter the complaint and the diagnosis before signing")
     _write(db, b, v, u)
@@ -116,7 +116,7 @@ def sign(id: int, b: ConsultationIn, t: int, db: Session, u: CurrentUser):
 
 
 def add_note(id: int, b: NoteIn, t: int, db: Session, u: CurrentUser):
-    v = _mine(db, id, t, u)
+    v = own_visit(db, id, t, u)
     if v["status"] != "Completed":
         raise HTTPException(409, "Notes are added after signing")
     r = one(db, "INSERT INTO td_opd_addendum(visit_id,note,created_by) VALUES (:v,:n,:u) RETURNING id", v=id, n=b.note, u=u.user_id)
