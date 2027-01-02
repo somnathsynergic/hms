@@ -4,13 +4,15 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 
+let openOverlays = 0; // the page behind stays still until the last one closes
+
 function useOverlay(open: boolean, onClose: () => void) {
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", k);
-    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", k); document.body.style.overflow = prev; };
+    openOverlays++; document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", k); if (--openOverlays === 0) document.body.style.overflow = ""; };
   }, [open, onClose]);
 }
 
