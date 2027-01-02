@@ -16,6 +16,7 @@ from .modules.bulk_upload import main as bulk_upload
 from .modules.pharmacy import main as pharmacy
 from .modules.admission import main as admission
 from .modules.equipment import main as equipment
+from .modules.appointment_scheduling import main as appointment_scheduling
 
 app = FastAPI(title="HMS API")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","), allow_credentials=True,
@@ -25,7 +26,7 @@ for r in (users_access.router, hospital_setup.router, tariff.scheme_router, staf
           inventory.product_router, inventory.stock_router, bulk_upload.router, pharmacy.issue_router,
           pharmacy.return_router, tariff.rate_router, hospital_setup.number_series_router, admission.router,
           ward_bed.board_router, admission.summary_router, inventory.point_router, pharmacy.register_router,
-          admission.statement_router, equipment.router):
+          admission.statement_router, equipment.router, appointment_scheduling.router):
     app.include_router(r, prefix="/api")
 
 

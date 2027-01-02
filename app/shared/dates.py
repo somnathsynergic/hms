@@ -1,5 +1,6 @@
 """Ages and times as the screens record them."""
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from ..config import constants
 
@@ -13,6 +14,11 @@ def age_text(dob: date | None):
         return f"{y} Y"
     mo = (t.year - dob.year) * 12 + t.month - dob.month - (t.day < dob.day)
     return f"{mo} M" if mo >= 1 else f"{(t - dob).days} D"
+
+
+def now_india() -> datetime:
+    """The time now in India, without a zone, to compare with slot dates and times."""
+    return datetime.now(ZoneInfo(constants.TIMEZONE)).replace(tzinfo=None)
 
 
 def _minute(v: datetime) -> datetime:

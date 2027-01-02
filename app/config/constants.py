@@ -67,6 +67,9 @@ DOC_TYPES = {
 }
 
 # ---- OPD menu rights: the submenu names under menu "OPD" in usr.md_menus (frontend too)
+TIMEZONE = "Asia/Kolkata"           # "today" and slot times in OPD
+SLOT_MINUTES_MIN, SLOT_MINUTES_MAX = 5, 120   # frontend and schema.sql too
+
 OPD_MENU = "OPD"
 OPD_SCREENS = ("DOCTOR_SCHEDULE", "APPOINTMENTS_DESK", "VITALS", "CONSULTATION", "PRESCRIPTION", "TEST_ORDERS",
                "OPD_ISSUE", "TEST_LIST")
