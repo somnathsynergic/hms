@@ -11,12 +11,13 @@ from ...shared.opd_audit import log_change
 from ...shared.security import CurrentUser
 from ..appointment_scheduling.controller import find_doctor
 from ..appointment_scheduling.controller_appointments import CHANGED
+from ..vital_signs import controller as vital_signs
 from .models import CheckInIn, VisitCancelIn
 
 
 VISIT_SQL = """SELECT v.id, v.visit_no, v.visit_date, v.token_no, v.status, v.cancel_reason, v.arrived_at, v.patient_id, v.doctor_id,
         v.appointment_id, a.start_time AS booked_time, e.title || ' ' || e.full_name AS doctor_name,
-        concat_ws(' ', p.title, p.first_name, p.middle_name, p.last_name) AS patient_name, p.lsm_patient_id, p.mobile, p.gender,
+        concat_ws(' ', p.title, p.first_name, p.middle_name, p.last_name) AS patient_name, p.lsm_patient_id, p.hospital_uhid, p.mobile, p.gender,
         p.date_of_birth, p.incomplete_registration,
         EXISTS(SELECT 1 FROM td_vitals s WHERE s.visit_id=v.id AND NOT s.is_cancelled) AS vitals_done
     FROM td_opd_visit v JOIN td_patient p ON p.id=v.patient_id JOIN md_employee e ON e.id=v.doctor_id
@@ -37,6 +38,14 @@ def queue(on: date, doctor_id: int | None, t: int, db: Session):
     found = rows(db, VISIT_SQL + " AND v.visit_date=:on" + (" AND v.doctor_id=:d" if doctor_id else "")
                  + " ORDER BY v.doctor_id, v.token_no", t=t, on=on, d=doctor_id)
     return [_with_age(v) for v in found]
+
+
+def visit(id: int, t: int, db: Session):
+    """One visit with the patient's allergies and the vitals taken."""
+    v = _get(db, id, t)
+    v.update(one(db, "SELECT known_allergies, allergy_details FROM td_patient WHERE id=:p AND tenant_id=:t", p=v["patient_id"], t=t))
+    v["vitals"] = vital_signs.of_visit(db, id)
+    return v
 
 
 def _arrival(b: CheckInIn) -> tuple[date, datetime | None]:

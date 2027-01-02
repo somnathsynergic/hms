@@ -72,6 +72,10 @@ SLOT_MINUTES_MIN, SLOT_MINUTES_MAX = 5, 120   # frontend and schema.sql too
 
 APPOINTMENT_STATUSES = ("Booked", "Checked in", "Cancelled", "No-show")   # schema.sql and frontend too
 
+# lowest and highest accepted reading. They only stop typing errors. schema.sql and frontend too
+VITAL_LIMITS = {"pulse": (0, 350), "bp_systolic": (0, 350), "bp_diastolic": (0, 250), "temperature_f": (70, 115),
+                "respiration": (0, 120), "spo2": (0, 100), "pain_score": (0, 10), "blood_sugar": (0, 1500)}
+
 OPD_MENU = "OPD"
 OPD_SCREENS = ("DOCTOR_SCHEDULE", "APPOINTMENTS_DESK", "VITALS", "CONSULTATION", "PRESCRIPTION", "TEST_ORDERS",
                "OPD_ISSUE", "TEST_LIST")

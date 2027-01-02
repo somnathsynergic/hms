@@ -20,6 +20,12 @@ def queue(date: date, doctor_id: int | None = None, t: int = Depends(opd_right(Q
     return controller.queue(date, doctor_id, t, db)
 
 
+# clinical content, so the desk's right is not enough
+@router.get("/visits/{id}")
+def visit(id: int, t: int = Depends(opd_right(("VITALS", "CONSULTATION"), "view")), db: Session = Depends(get_hms)):
+    return controller.visit(id, t, db)
+
+
 @router.post("/visits", status_code=201)
 def check_in(b: CheckInIn, t: int = Depends(opd_right("APPOINTMENTS_DESK", "add")), db: Session = Depends(get_hms), u: CurrentUser = Depends(current_user)):
     return controller.check_in(b, t, db, u)
